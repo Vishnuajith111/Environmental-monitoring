@@ -1,5 +1,8 @@
 {
   "name": "Lab Iconics LIMS-ELN – Environmental Monitoring",
   "description": "Environmental monitoring workflow application for Lab Iconics LIMS-ELN v3.0.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

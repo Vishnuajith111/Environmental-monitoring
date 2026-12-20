@@ -13,11 +13,13 @@ const BLOCKED_FILES = new Set([
   '/server.js',
   '/package.json',
   '/package-lock.json',
+  '/bun.lock',
   '/metadata.json',
 ]);
 
 app.use((req, res, next) => {
-  if (BLOCKED_FILES.has(req.path.toLowerCase())) {
+  const reqPath = req.path.toLowerCase();
+  if (BLOCKED_FILES.has(reqPath) || reqPath.startsWith('/scripts/')) {
     return res.status(404).end();
   }
   next();
