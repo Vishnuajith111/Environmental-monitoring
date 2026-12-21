@@ -1,0 +1,88 @@
+import type { EngineRoute, HeaderAction, MenuGroup, PageDomain } from '../types/lims';
+
+export const HEADER_ACTIONS: HeaderAction[] = [
+  { icon: 'back', title: 'Back' },
+  { icon: 'users', title: 'Users' },
+  { icon: 'filec', title: 'Activity log' },
+  { icon: 'user', title: 'Profile' },
+  { icon: 'out', title: 'Logout' },
+];
+
+export const ROUTE_DOMAIN_MAP: Record<EngineRoute, PageDomain> = {
+  dash: 'dashboard',
+  grade: 'masters',
+  loc: 'masters',
+  sched: 'masters',
+  uns: 'masters',
+  sip: 'sampling',
+  sini: 'sampling',
+  scal: 'sampling',
+  samp: 'sampling',
+  anl: 'results',
+  rev: 'results',
+  coa: 'results',
+  coar: 'reports',
+  spr: 'reports',
+  expr: 'reports',
+  incr: 'reports',
+  colr: 'reports',
+  lhr: 'reports',
+  trd: 'reports',
+  rdr: 'reports',
+};
+
+export const FALLBACK_MENU: MenuGroup[] = [
+  { t: 'Analyst Qualification Management', i: 'award' },
+  { t: 'Stability Management', i: 'pulse' },
+  { t: 'Instrument Management', i: 'scope' },
+  { t: 'Chemical Management', i: 'flask' },
+  { t: 'Material Management', i: 'boxes' },
+  { t: 'Column Management', i: 'column' },
+  { t: 'Reference Standards', i: 'layers' },
+  { t: 'Working Standards', i: 'list' },
+  { t: 'Volumetric Solutions', i: 'beaker' },
+  { t: 'Solution Management', i: 'drop' },
+  { t: 'Retain Sample', i: 'archive' },
+  { t: 'Label Management', i: 'tag' },
+  { t: 'Media Management', i: 'dish' },
+  {
+    t: 'Environmental Monitoring',
+    i: 'monitor',
+    em: 1,
+    k: [
+      { t: 'Grade/ISO', r: 'grade', i: 'star' },
+      { t: 'Monitoring Location', r: 'loc', i: 'pin' },
+      {
+        t: 'Monitoring Schedule',
+        i: 'cal',
+        k: [
+          { t: 'Schedule Creation', r: 'sched', i: 'list' },
+          { t: 'Schedule In Process', r: 'sip', i: 'filec' },
+          { t: 'Schedules Initiated', r: 'sini', i: 'check' },
+          { t: 'Schedule Calendar', r: 'scal', i: 'cal' },
+        ],
+      },
+      { t: 'Sampling/Incubation', r: 'samp', i: 'tube' },
+      { t: 'Sample Logging', r: 'anl', i: 'scope' },
+      { t: 'Review / Approval', r: 'rev', i: 'check' },
+      { t: 'Environmental COA/Report', r: 'coa', i: 'cert' },
+      { t: 'Unscheduled Environmental Monitoring', r: 'uns', i: 'flask' },
+      {
+        t: 'Reports',
+        i: 'chart',
+        k: [
+          { t: 'COA Reports', r: 'coar', i: 'cert' },
+          { t: 'Sampling Point Report', r: 'spr', i: 'pin' },
+          { t: 'Sampling / Exposure Report', r: 'expr', i: 'tube' },
+          { t: 'Incubation Report', r: 'incr', i: 'dish' },
+          { t: 'Sample Collection Report', r: 'colr', i: 'check' },
+          { t: 'Location History Report', r: 'lhr', i: 'filec' },
+          { t: 'Trend Report', r: 'trd', i: 'chart' },
+          { t: 'Raw Data Report', r: 'rdr', i: 'filec' },
+        ],
+      },
+    ],
+  },
+  { t: 'Culture Management', i: 'dish' },
+  { t: 'LDMS', i: 'display' },
+];

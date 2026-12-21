@@ -1,0 +1,1 @@
+export { IncubationPage } from './IncubationPage';

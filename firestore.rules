@@ -1,0 +1,647 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared zero-trust primitives (NO hardcoded emails or accounts) ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptMap(data, key, maxKeys) {
+      return !(key in data) || (data[key] is map && data[key].size() <= maxKeys);
+    }
+
+    function hasProfile() {
+      return exists(/databases/$(database)/documents/userProfiles/$(request.auth.uid));
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/userProfiles/$(request.auth.uid)).data;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return isVerified() && hasProfile() && myProfile().status == 'active';
+    }
+
+    function hasRole(roles) {
+      return isActiveUser() && (myProfile().role in roles);
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || hasRole(['administrator']);
+    }
+
+    function hasAuditFieldsCreate(data) {
+      return data.createdBy == request.auth.uid
+        && data.modifiedBy == request.auth.uid
+        && data.createdDate == request.time
+        && data.modifiedDate == request.time;
+    }
+
+    function hasAuditFieldsUpdate(data) {
+      return data.createdBy == existing().createdBy
+        && data.createdDate == existing().createdDate
+        && data.modifiedBy == request.auth.uid
+        && data.modifiedDate == request.time;
+    }
+
+    function isOptInt(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isUnlocked(status) {
+      return status != 'Approved' && status != 'Closed' && status != 'Terminated' && status != 'Superseded';
+    }
+
+    function isStatusOnlyUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['status', 'modifiedBy', 'modifiedDate']);
+    }
+
+    function canReviewTransition() {
+      return hasRole(['qa', 'reviewer'])
+        && isUnlocked(existing().status)
+        && isStatusOnlyUpdate()
+        && (incoming().status in ['Reviewed', 'Returned', 'PendingApproval']);
+    }
+
+    function canApproveTransition() {
+      return (isAdmin() || hasRole(['qa', 'approver']))
+        && isUnlocked(existing().status)
+        && isStatusOnlyUpdate()
+        && (incoming().status in ['Approved', 'Rejected']);
+    }
+
+    function canSupersedeTransition() {
+      return (isAdmin() || hasRole(['qa', 'approver']))
+        && existing().status == 'Approved'
+        && isStatusOnlyUpdate()
+        && incoming().status == 'Superseded';
+    }
+
+    function hasValidVersionMeta(data) {
+      return isOptInt(data, 'version', 1, 999)
+        && isOptStr(data, 'previousVersionId', 128)
+        && isOptStr(data, 'effectiveFrom', 40)
+        && isOptStr(data, 'effectiveTo', 40)
+        && isOptStr(data, 'changeReason', 500);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'employeeId', 'department', 'photoURL', 'role', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'])
+        && isValidId(data.uid) && data.uid == userId
+        && isStr(data.email, 3, 254)
+        && isStr(data.displayName, 1, 120)
+        && isOptStr(data, 'employeeId', 40)
+        && isOptStr(data, 'department', 100)
+        && isOptStr(data, 'photoURL', 500)
+        && data.role in ['pending', 'administrator', 'qa', 'qc_microbiology', 'sampling_personnel', 'reviewer', 'approver']
+        && data.status in ['pending', 'active', 'suspended', 'inactive']
+        && isStr(data.createdBy, 1, 128)
+        && data.createdDate is timestamp
+        && isStr(data.modifiedBy, 1, 128)
+        && data.modifiedDate is timestamp;
+    }
+
+    function isValidMasterRecord(data, reqKeys, allKeys, validStatuses) {
+      return data.keys().hasAll(reqKeys)
+        && data.keys().hasOnly(allKeys)
+        && (data.status in validStatuses)
+        && isStr(data.createdBy, 1, 128)
+        && data.createdDate is timestamp
+        && isStr(data.modifiedBy, 1, 128)
+        && data.modifiedDate is timestamp;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['configKey', 'category', 'value', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'])
+        && data.keys().hasOnly(['configKey', 'category', 'description', 'value', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'])
+        && isStr(data.configKey, 1, 80)
+        && isStr(data.category, 1, 60)
+        && isOptStr(data, 'description', 500)
+        && data.value is map && data.value.size() <= 40
+        && isStr(data.createdBy, 1, 128)
+        && data.createdDate is timestamp
+        && isStr(data.modifiedBy, 1, 128)
+        && data.modifiedDate is timestamp;
+    }
+
+    function isValidAuditEntry(data) {
+      return data.keys().hasAll(['entityType', 'entityId', 'action', 'summary', 'actorUid', 'actorEmail', 'actorRole', 'timestamp'])
+        && data.keys().hasOnly(['entityType', 'entityId', 'action', 'summary', 'reason', 'actorUid', 'actorEmail', 'actorRole', 'timestamp'])
+        && isStr(data.entityType, 1, 60)
+        && isStr(data.entityId, 1, 128)
+        && isStr(data.action, 1, 80)
+        && isStr(data.summary, 1, 1000)
+        && isOptStr(data, 'reason', 500)
+        && data.actorUid == request.auth.uid
+        && isStr(data.actorEmail, 3, 254)
+        && data.actorEmail == request.auth.token.email
+        && isStr(data.actorRole, 1, 40)
+        && data.timestamp == request.time;
+    }
+
+    function isValidSignature(data) {
+      return data.keys().hasAll(['entityType', 'entityId', 'signerUid', 'signerEmail', 'signerRole', 'meaning', 'signedDate', 'createdBy', 'createdDate'])
+        && data.keys().hasOnly(['entityType', 'entityId', 'signerUid', 'signerEmail', 'signerRole', 'meaning', 'signedDate', 'createdBy', 'createdDate'])
+        && isStr(data.entityType, 1, 60)
+        && isStr(data.entityId, 1, 128)
+        && data.signerUid == request.auth.uid
+        && isStr(data.signerEmail, 3, 254)
+        && data.signerEmail == request.auth.token.email
+        && isStr(data.signerRole, 1, 40)
+        && isStr(data.meaning, 1, 200)
+        && data.signedDate == request.time
+        && data.createdBy == request.auth.uid
+        && data.createdDate == request.time;
+    }
+
+    // ---- Connectivity probe (read-only) ----
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // ---- Console-managed admin markers (no client writes) ----
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, write: if false;
+    }
+
+    // ---- 20. User Profiles (PII-isolated, no self-privilege assignment) ----
+    match /userProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin()
+        && existing().role in ['pending', 'administrator', 'qa', 'qc_microbiology', 'sampling_personnel', 'reviewer', 'approver'];
+
+      // Self-registration strictly creates role='pending' and status='pending'
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().role == 'pending'
+        && incoming().status == 'pending'
+        && hasAuditFieldsCreate(incoming());
+
+      // Self can edit displayName/photoURL only; Administrators manage role/status/employeeId/department
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (isSignedIn() && request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'modifiedBy', 'modifiedDate'])) ||
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'employeeId', 'department', 'role', 'status', 'modifiedBy', 'modifiedDate']))
+        );
+
+      allow delete: if false;
+    }
+
+    // ---- 21. System Configurations ----
+    match /systemConfigurations/{configId} {
+      allow get: if isValidId(configId) && isActiveUser();
+      allow list: if isActiveUser() && existing().configKey is string;
+      allow create: if isAdmin() && isValidId(configId) && isValidSystemConfig(incoming()) && hasAuditFieldsCreate(incoming());
+      allow update: if isAdmin() && isValidId(configId) && isValidSystemConfig(incoming()) && hasAuditFieldsUpdate(incoming())
+        && incoming().configKey == existing().configKey
+        && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'description', 'value', 'modifiedBy', 'modifiedDate']);
+      allow delete: if false;
+    }
+
+    // ---- 1. Sites ----
+    match /sites/{siteId} {
+      allow get: if isValidId(siteId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(siteId)
+        && isValidMasterRecord(incoming(), ['siteCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['siteCode', 'name', 'location', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().siteCode, 1, 40) && isStr(incoming().name, 1, 150) && isOptStr(incoming(), 'location', 200)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(siteId)
+        && isValidMasterRecord(incoming(), ['siteCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['siteCode', 'name', 'location', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().siteCode, 1, 40) && isStr(incoming().name, 1, 150) && isOptStr(incoming(), 'location', 200)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 2. Buildings (Blocks) ----
+    match /buildings/{buildingId} {
+      allow get: if isValidId(buildingId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(buildingId)
+        && isValidMasterRecord(incoming(), ['siteId', 'buildingCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['siteId', 'buildingCode', 'name', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isValidId(incoming().siteId) && isStr(incoming().buildingCode, 1, 40) && isStr(incoming().name, 1, 150)
+        && exists(/databases/$(database)/documents/sites/$(incoming().siteId))
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(buildingId)
+        && isValidMasterRecord(incoming(), ['siteId', 'buildingCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['siteId', 'buildingCode', 'name', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().buildingCode, 1, 40) && isStr(incoming().name, 1, 150)
+        && incoming().siteId == existing().siteId
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 3. Departments ----
+    match /departments/{departmentId} {
+      allow get: if isValidId(departmentId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(departmentId)
+        && isValidMasterRecord(incoming(), ['siteId', 'buildingId', 'departmentCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['siteId', 'buildingId', 'departmentCode', 'name', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isValidId(incoming().siteId) && isValidId(incoming().buildingId) && isStr(incoming().departmentCode, 1, 40) && isStr(incoming().name, 1, 150)
+        && exists(/databases/$(database)/documents/buildings/$(incoming().buildingId))
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(departmentId)
+        && isValidMasterRecord(incoming(), ['siteId', 'buildingId', 'departmentCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['siteId', 'buildingId', 'departmentCode', 'name', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().departmentCode, 1, 40) && isStr(incoming().name, 1, 150)
+        && incoming().siteId == existing().siteId && incoming().buildingId == existing().buildingId
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 4. Rooms ----
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(roomId)
+        && isValidMasterRecord(incoming(), ['siteId', 'buildingId', 'departmentId', 'roomCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['siteId', 'buildingId', 'departmentId', 'roomCode', 'name', 'gradeCode', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isValidId(incoming().departmentId) && isStr(incoming().roomCode, 1, 40) && isStr(incoming().name, 1, 150) && isOptStr(incoming(), 'gradeCode', 50)
+        && exists(/databases/$(database)/documents/departments/$(incoming().departmentId))
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(roomId)
+        && isValidMasterRecord(incoming(), ['siteId', 'buildingId', 'departmentId', 'roomCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['siteId', 'buildingId', 'departmentId', 'roomCode', 'name', 'gradeCode', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().roomCode, 1, 40) && isStr(incoming().name, 1, 150) && isOptStr(incoming(), 'gradeCode', 50)
+        && incoming().siteId == existing().siteId && incoming().buildingId == existing().buildingId && incoming().departmentId == existing().departmentId
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'gradeCode', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 5. Sampling Locations ----
+    match /samplingLocations/{locationId} {
+      allow get: if isValidId(locationId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(locationId)
+        && isValidMasterRecord(incoming(), ['locationCode', 'siteId', 'buildingId', 'departmentId', 'roomId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['locationCode', 'siteId', 'buildingId', 'departmentId', 'roomId', 'areaName', 'gradeCode', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().locationCode, 1, 80) && isOptStr(incoming(), 'areaName', 150) && isOptStr(incoming(), 'gradeCode', 50)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(locationId)
+        && isValidMasterRecord(incoming(), ['locationCode', 'siteId', 'buildingId', 'departmentId', 'roomId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['locationCode', 'siteId', 'buildingId', 'departmentId', 'roomId', 'areaName', 'gradeCode', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().locationCode, 1, 80) && isOptStr(incoming(), 'areaName', 150) && isOptStr(incoming(), 'gradeCode', 50)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['areaName', 'gradeCode', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 6. Sampling Points ----
+    match /samplingPoints/{pointId} {
+      allow get: if isValidId(pointId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(pointId)
+        && isValidMasterRecord(incoming(), ['pointCode', 'locationId', 'siteId', 'roomId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['pointCode', 'locationId', 'siteId', 'roomId', 'gradeCode', 'coordinates', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().pointCode, 1, 80) && isValidId(incoming().locationId) && isOptStr(incoming(), 'gradeCode', 50) && isOptMap(incoming(), 'coordinates', 10)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(pointId)
+        && isValidMasterRecord(incoming(), ['pointCode', 'locationId', 'siteId', 'roomId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['pointCode', 'locationId', 'siteId', 'roomId', 'gradeCode', 'coordinates', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().pointCode, 1, 80) && isOptStr(incoming(), 'gradeCode', 50) && isOptMap(incoming(), 'coordinates', 10)
+        && incoming().locationId == existing().locationId
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['gradeCode', 'coordinates', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 7. Sampling Methods ----
+    match /samplingMethods/{methodId} {
+      allow get: if isValidId(methodId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(methodId)
+        && isValidMasterRecord(incoming(), ['methodCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['methodCode', 'name', 'category', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().methodCode, 1, 60) && isStr(incoming().name, 1, 150) && isOptStr(incoming(), 'category', 80)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(methodId)
+        && isValidMasterRecord(incoming(), ['methodCode', 'name', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['methodCode', 'name', 'category', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().methodCode, 1, 60) && isStr(incoming().name, 1, 150) && isOptStr(incoming(), 'category', 80)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 8. Environmental Monitoring Limits ----
+    match /environmentalMonitoringLimits/{limitId} {
+      allow get: if isValidId(limitId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(limitId)
+        && isValidMasterRecord(incoming(), ['limitCode', 'gradeCode', 'samplingMethodId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['limitCode', 'gradeCode', 'samplingMethodId', 'alertLimit', 'actionLimit', 'unit', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().limitCode, 1, 60) && isStr(incoming().gradeCode, 1, 50) && isValidId(incoming().samplingMethodId)
+        && isOptStr(incoming(), 'alertLimit', 80) && isOptStr(incoming(), 'actionLimit', 80) && isOptStr(incoming(), 'unit', 40)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(limitId)
+        && isValidMasterRecord(incoming(), ['limitCode', 'gradeCode', 'samplingMethodId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['limitCode', 'gradeCode', 'samplingMethodId', 'alertLimit', 'actionLimit', 'unit', 'version', 'previousVersionId', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'PendingApproval', 'Active', 'Inactive', 'Approved', 'Rejected', 'Superseded', 'Terminated'])
+        && isStr(incoming().limitCode, 1, 60) && isStr(incoming().gradeCode, 1, 50)
+        && isOptStr(incoming(), 'alertLimit', 80) && isOptStr(incoming(), 'actionLimit', 80) && isOptStr(incoming(), 'unit', 40)
+        && hasValidVersionMeta(incoming())
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['alertLimit', 'actionLimit', 'unit', 'effectiveFrom', 'effectiveTo', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 9. Sampling Plans ----
+    match /samplingPlans/{planId} {
+      allow get: if isValidId(planId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'Active', 'OnHold', 'Approved', 'Rejected', 'Terminated'];
+      allow create: if hasRole(['administrator', 'qa']) && isValidId(planId)
+        && isValidMasterRecord(incoming(), ['planCode', 'name', 'siteId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['planCode', 'name', 'siteId', 'frequency', 'unscheduled', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'Active', 'OnHold', 'Approved', 'Rejected', 'Terminated'])
+        && isStr(incoming().planCode, 1, 80) && isStr(incoming().name, 1, 200) && isValidId(incoming().siteId)
+        && isOptStr(incoming(), 'frequency', 80) && (!('unscheduled' in incoming()) || incoming().unscheduled is bool)
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(planId)
+        && isValidMasterRecord(incoming(), ['planCode', 'name', 'siteId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['planCode', 'name', 'siteId', 'frequency', 'unscheduled', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'Active', 'OnHold', 'Approved', 'Rejected', 'Terminated'])
+        && isStr(incoming().name, 1, 200) && isOptStr(incoming(), 'frequency', 80)
+        && incoming().planCode == existing().planCode && incoming().siteId == existing().siteId
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['administrator', 'qa']) && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'frequency', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 10. Sampling Worksheets ----
+    match /samplingWorksheets/{worksheetId} {
+      allow get: if isValidId(worksheetId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Open', 'InProgress', 'Submitted', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Terminated'];
+      allow create: if hasRole(['sampling_personnel']) && isValidId(worksheetId)
+        && isValidMasterRecord(incoming(), ['worksheetNo', 'samplingPlanId', 'samplingLocationId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['worksheetNo', 'worksheetType', 'samplingPlanId', 'samplingLocationId', 'assignedToUid', 'data', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Open', 'InProgress', 'Submitted', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Terminated'])
+        && isStr(incoming().worksheetNo, 1, 80) && isOptStr(incoming(), 'worksheetType', 40) && isValidId(incoming().samplingPlanId) && isValidId(incoming().samplingLocationId)
+        && isOptStr(incoming(), 'assignedToUid', 128) && isOptMap(incoming(), 'data', 50)
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(worksheetId)
+        && isValidMasterRecord(incoming(), ['worksheetNo', 'samplingPlanId', 'samplingLocationId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['worksheetNo', 'worksheetType', 'samplingPlanId', 'samplingLocationId', 'assignedToUid', 'data', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Open', 'InProgress', 'Submitted', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Terminated'])
+        && isOptMap(incoming(), 'data', 50) && incoming().worksheetNo == existing().worksheetNo
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['sampling_personnel']) && incoming().status != 'Approved' && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['assignedToUid', 'data', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 11. Sample Records ----
+    match /sampleRecords/{sampleRecordId} {
+      allow get: if isValidId(sampleRecordId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Due', 'Sampling', 'Incubation', 'Collection', 'Analysed', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Terminated'];
+      allow create: if hasRole(['sampling_personnel']) && isValidId(sampleRecordId)
+        && isValidMasterRecord(incoming(), ['sampleNo', 'worksheetId', 'samplingPlanId', 'samplingLocationId', 'samplingPointId', 'samplingMethodId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['sampleNo', 'worksheetType', 'worksheetId', 'samplingPlanId', 'samplingLocationId', 'samplingPointId', 'samplingMethodId', 'data', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Due', 'Sampling', 'Incubation', 'Collection', 'Analysed', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Terminated'])
+        && isStr(incoming().sampleNo, 1, 80) && isOptStr(incoming(), 'worksheetType', 40) && isOptMap(incoming(), 'data', 60)
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(sampleRecordId)
+        && isValidMasterRecord(incoming(), ['sampleNo', 'worksheetId', 'samplingPlanId', 'samplingLocationId', 'samplingPointId', 'samplingMethodId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['sampleNo', 'worksheetType', 'worksheetId', 'samplingPlanId', 'samplingLocationId', 'samplingPointId', 'samplingMethodId', 'data', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Due', 'Sampling', 'Incubation', 'Collection', 'Analysed', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Terminated'])
+        && isOptMap(incoming(), 'data', 60) && incoming().sampleNo == existing().sampleNo
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['sampling_personnel']) && incoming().status != 'Approved' && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['data', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 12. Incubation Records ----
+    match /incubationRecords/{incubationId} {
+      allow get: if isValidId(incubationId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['InProgress', 'Completed', 'Skipped', 'Reviewed', 'Returned', 'Approved', 'Rejected'];
+      allow create: if hasRole(['qc_microbiology']) && isValidId(incubationId)
+        && isValidMasterRecord(incoming(), ['sampleRecordId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['sampleRecordId', 'incubatorId', 'temperatureRange', 'data', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['InProgress', 'Completed', 'Skipped', 'Reviewed', 'Returned', 'Approved', 'Rejected'])
+        && isValidId(incoming().sampleRecordId) && isOptStr(incoming(), 'incubatorId', 80) && isOptStr(incoming(), 'temperatureRange', 60) && isOptMap(incoming(), 'data', 50)
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(incubationId)
+        && isValidMasterRecord(incoming(), ['sampleRecordId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['sampleRecordId', 'incubatorId', 'temperatureRange', 'data', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['InProgress', 'Completed', 'Skipped', 'Reviewed', 'Returned', 'Approved', 'Rejected'])
+        && incoming().sampleRecordId == existing().sampleRecordId && isOptStr(incoming(), 'incubatorId', 80) && isOptStr(incoming(), 'temperatureRange', 60) && isOptMap(incoming(), 'data', 50)
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['qc_microbiology']) && incoming().status != 'Approved' && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['incubatorId', 'temperatureRange', 'data', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 13. Microbial Results ----
+    match /microbialResults/{resultId} {
+      allow get: if isValidId(resultId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Draft', 'Submitted', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Superseded'];
+      allow create: if hasRole(['qc_microbiology']) && isValidId(resultId)
+        && isValidMasterRecord(incoming(), ['sampleRecordId', 'evaluation', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['sampleRecordId', 'incubationRecordId', 'limitId', 'resultValue', 'evaluation', 'details', 'version', 'previousVersionId', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'Submitted', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Superseded'])
+        && isValidId(incoming().sampleRecordId) && isOptStr(incoming(), 'incubationRecordId', 128) && isOptStr(incoming(), 'limitId', 128) && isOptStr(incoming(), 'resultValue', 120) && isOptMap(incoming(), 'details', 40)
+        && hasValidVersionMeta(incoming())
+        && (incoming().evaluation in ['WithinLimit', 'Alert', 'ExceedsLimit', 'Pending'])
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(resultId)
+        && isValidMasterRecord(incoming(), ['sampleRecordId', 'evaluation', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['sampleRecordId', 'incubationRecordId', 'limitId', 'resultValue', 'evaluation', 'details', 'version', 'previousVersionId', 'changeReason', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Draft', 'Submitted', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Superseded'])
+        && incoming().sampleRecordId == existing().sampleRecordId && isOptStr(incoming(), 'resultValue', 120) && isOptMap(incoming(), 'details', 40)
+        && hasValidVersionMeta(incoming())
+        && (incoming().evaluation in ['WithinLimit', 'Alert', 'ExceedsLimit', 'Pending'])
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['qc_microbiology']) && incoming().status != 'Approved' && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['resultValue', 'evaluation', 'details', 'changeReason', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+          || canSupersedeTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 14. Deviations ----
+    match /deviations/{deviationId} {
+      allow get: if isValidId(deviationId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Open', 'UnderInvestigation', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Closed'];
+      allow create: if hasRole(['qa', 'qc_microbiology', 'sampling_personnel']) && isValidId(deviationId)
+        && isValidMasterRecord(incoming(), ['deviationNo', 'sampleRecordId', 'severity', 'summary', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['deviationNo', 'sampleRecordId', 'resultId', 'severity', 'summary', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Open', 'UnderInvestigation', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Closed'])
+        && isStr(incoming().deviationNo, 1, 80) && isValidId(incoming().sampleRecordId) && isOptStr(incoming(), 'resultId', 128)
+        && (incoming().severity in ['Minor', 'Major', 'Critical']) && isStr(incoming().summary, 1, 1000)
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(deviationId)
+        && isValidMasterRecord(incoming(), ['deviationNo', 'sampleRecordId', 'severity', 'summary', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['deviationNo', 'sampleRecordId', 'resultId', 'severity', 'summary', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Open', 'UnderInvestigation', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Closed'])
+        && incoming().deviationNo == existing().deviationNo && incoming().sampleRecordId == existing().sampleRecordId
+        && (incoming().severity in ['Minor', 'Major', 'Critical']) && isStr(incoming().summary, 1, 1000)
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['qa', 'qc_microbiology']) && incoming().status != 'Approved' && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['severity', 'summary', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 15. Investigations ----
+    match /investigations/{investigationId} {
+      allow get: if isValidId(investigationId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Open', 'InProgress', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Closed'];
+      allow create: if hasRole(['qa', 'qc_microbiology']) && isValidId(investigationId)
+        && isValidMasterRecord(incoming(), ['investigationNo', 'deviationId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['investigationNo', 'deviationId', 'findings', 'capaSummary', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Open', 'InProgress', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Closed'])
+        && isStr(incoming().investigationNo, 1, 80) && isValidId(incoming().deviationId)
+        && isOptStr(incoming(), 'findings', 2000) && isOptStr(incoming(), 'capaSummary', 2000)
+        && hasAuditFieldsCreate(incoming());
+      allow update: if isValidId(investigationId)
+        && isValidMasterRecord(incoming(), ['investigationNo', 'deviationId', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['investigationNo', 'deviationId', 'findings', 'capaSummary', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Open', 'InProgress', 'Reviewed', 'Returned', 'Approved', 'Rejected', 'Closed'])
+        && incoming().investigationNo == existing().investigationNo && incoming().deviationId == existing().deviationId
+        && isOptStr(incoming(), 'findings', 2000) && isOptStr(incoming(), 'capaSummary', 2000)
+        && hasAuditFieldsUpdate(incoming())
+        && (
+          (hasRole(['qa', 'qc_microbiology']) && incoming().status != 'Approved' && isUnlocked(existing().status) && incoming().diff(existing()).affectedKeys().hasOnly(['findings', 'capaSummary', 'status', 'modifiedBy', 'modifiedDate']))
+          || canReviewTransition()
+          || canApproveTransition()
+        );
+      allow delete: if false;
+    }
+
+    // ---- 16. Reviews ----
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Open', 'Completed', 'Approved'];
+      allow create: if hasRole(['qa', 'reviewer']) && isValidId(reviewId)
+        && isValidMasterRecord(incoming(), ['entityType', 'entityId', 'decision', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['entityType', 'entityId', 'decision', 'comments', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Open', 'Completed', 'Approved'])
+        && isStr(incoming().entityType, 1, 60) && isValidId(incoming().entityId)
+        && (incoming().decision in ['Pending', 'Recommended', 'Returned', 'InvestigationRequired']) && isOptStr(incoming(), 'comments', 1000)
+        && hasAuditFieldsCreate(incoming());
+      allow update: if hasRole(['reviewer']) && isValidId(reviewId)
+        && isValidMasterRecord(incoming(), ['entityType', 'entityId', 'decision', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['entityType', 'entityId', 'decision', 'comments', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Open', 'Completed', 'Approved'])
+        && incoming().entityType == existing().entityType && incoming().entityId == existing().entityId
+        && (incoming().decision in ['Pending', 'Recommended', 'Returned', 'InvestigationRequired']) && isOptStr(incoming(), 'comments', 1000)
+        && incoming().status != 'Approved' && isUnlocked(existing().status) && hasAuditFieldsUpdate(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['decision', 'comments', 'status', 'modifiedBy', 'modifiedDate']);
+      allow delete: if false;
+    }
+
+    // ---- 17. Approvals (immutable once created) ----
+    match /approvals/{approvalId} {
+      allow get: if isValidId(approvalId) && isActiveUser();
+      allow list: if isActiveUser() && existing().status in ['Approved', 'Rejected'];
+      allow create: if (isAdmin() || hasRole(['qa', 'approver'])) && isValidId(approvalId)
+        && isValidMasterRecord(incoming(), ['entityType', 'entityId', 'decision', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['entityType', 'entityId', 'reviewId', 'decision', 'comments', 'status', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'], ['Approved', 'Rejected'])
+        && isStr(incoming().entityType, 1, 60) && isValidId(incoming().entityId) && isOptStr(incoming(), 'reviewId', 128)
+        && (incoming().decision in ['Approved', 'Rejected']) && isOptStr(incoming(), 'comments', 1000)
+        && hasAuditFieldsCreate(incoming());
+      allow update, delete: if false;
+    }
+
+    // ---- 18. Electronic Signatures (append-only immutable) ----
+    match /electronicSignatures/{signatureId} {
+      allow get: if isValidId(signatureId) && (isBootstrapAdmin() || hasRole(['administrator', 'qa', 'reviewer', 'approver']));
+      allow list: if (isBootstrapAdmin() || hasRole(['administrator', 'qa', 'reviewer', 'approver']))
+        && existing().signerRole in ['pending', 'administrator', 'qa', 'qc_microbiology', 'sampling_personnel', 'reviewer', 'approver'];
+      allow create: if (isBootstrapAdmin() || hasRole(['administrator', 'qa', 'qc_microbiology', 'sampling_personnel', 'reviewer', 'approver']))
+        && isValidId(signatureId)
+        && isValidSignature(incoming());
+      allow update, delete: if false;
+    }
+
+    // ---- 19. Audit Trail (append-only immutable) ----
+    match /auditTrail/{auditId} {
+      allow get: if isValidId(auditId) && (isBootstrapAdmin() || hasRole(['administrator', 'qa', 'approver']));
+      allow list: if (isBootstrapAdmin() || hasRole(['administrator', 'qa', 'approver']))
+        && existing().actorRole in ['pending', 'administrator', 'qa', 'qc_microbiology', 'sampling_personnel', 'reviewer', 'approver'];
+      allow create: if (isActiveUser() || isBootstrapAdmin())
+        && isValidId(auditId)
+        && isValidAuditEntry(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

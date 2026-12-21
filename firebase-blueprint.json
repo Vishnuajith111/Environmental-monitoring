@@ -1,0 +1,400 @@
+{
+  "entities": {
+    "Site": {
+      "title": "Site",
+      "description": "Manufacturing or testing site master record.",
+      "type": "object",
+      "properties": {
+        "siteCode": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "location": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteCode", "name", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "Building": {
+      "title": "Building",
+      "description": "Building or block linked to a Site.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingCode": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "buildingCode", "name", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Department linked to a Site and Building.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentCode": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "buildingId", "departmentCode", "name", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Cleanroom or monitored room linked to Site, Building, and Department.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "gradeCode": { "type": "string", "maxLength": 50 },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "buildingId", "departmentId", "roomCode", "name", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "SamplingLocation": {
+      "title": "SamplingLocation",
+      "description": "Environmental monitoring location record referencing hierarchy.",
+      "type": "object",
+      "properties": {
+        "locationCode": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "areaName": { "type": "string", "maxLength": 150 },
+        "gradeCode": { "type": "string", "maxLength": 50 },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["locationCode", "siteId", "buildingId", "departmentId", "roomId", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "SamplingPoint": {
+      "title": "SamplingPoint",
+      "description": "Individual sampling point inside a Sampling Location.",
+      "type": "object",
+      "properties": {
+        "pointCode": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "gradeCode": { "type": "string", "maxLength": 50 },
+        "coordinates": { "type": "object" },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pointCode", "locationId", "siteId", "roomId", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "SamplingMethod": {
+      "title": "SamplingMethod",
+      "description": "Approved environmental sampling methodology.",
+      "type": "object",
+      "properties": {
+        "methodCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "category": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["methodCode", "name", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "EnvironmentalMonitoringLimit": {
+      "title": "EnvironmentalMonitoringLimit",
+      "description": "Alert, action, and specification limits per grade and sampling method.",
+      "type": "object",
+      "properties": {
+        "limitCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "gradeCode": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "samplingMethodId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "alertLimit": { "type": "string", "maxLength": 80 },
+        "actionLimit": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["limitCode", "gradeCode", "samplingMethodId", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "SamplingPlan": {
+      "title": "SamplingPlan",
+      "description": "Scheduled or unscheduled environmental monitoring plan.",
+      "type": "object",
+      "properties": {
+        "planCode": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frequency": { "type": "string", "maxLength": 80 },
+        "unscheduled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Draft", "Active", "OnHold", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planCode", "name", "siteId", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "SamplingWorksheet": {
+      "title": "SamplingWorksheet",
+      "description": "Execution worksheet for a monitoring cycle.",
+      "type": "object",
+      "properties": {
+        "worksheetNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "samplingPlanId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "samplingLocationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "data": { "type": "object" },
+        "status": { "type": "string", "enum": ["Open", "InProgress", "Submitted", "Reviewed", "Approved", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["worksheetNo", "samplingPlanId", "samplingLocationId", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "SampleRecord": {
+      "title": "SampleRecord",
+      "description": "Individual sample collected under a sampling worksheet.",
+      "type": "object",
+      "properties": {
+        "sampleNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "worksheetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "samplingPlanId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "samplingLocationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "samplingPointId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "samplingMethodId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "data": { "type": "object" },
+        "status": { "type": "string", "enum": ["Due", "Sampling", "Incubation", "Collection", "Analysed", "Reviewed", "Approved", "Rejected", "Terminated"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sampleNo", "worksheetId", "samplingPlanId", "samplingLocationId", "samplingPointId", "samplingMethodId", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "IncubationRecord": {
+      "title": "IncubationRecord",
+      "description": "Incubation stage tracking linked to a Sample Record.",
+      "type": "object",
+      "properties": {
+        "sampleRecordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "incubatorId": { "type": "string", "maxLength": 80 },
+        "temperatureRange": { "type": "string", "maxLength": 60 },
+        "data": { "type": "object" },
+        "status": { "type": "string", "enum": ["InProgress", "Completed", "Skipped", "Reviewed", "Approved"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sampleRecordId", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "MicrobialResult": {
+      "title": "MicrobialResult",
+      "description": "Measured CFU/particle result linked to a Sample Record, Incubation Record, and Limit.",
+      "type": "object",
+      "properties": {
+        "sampleRecordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "incubationRecordId": { "type": "string", "maxLength": 128 },
+        "limitId": { "type": "string", "maxLength": 128 },
+        "resultValue": { "type": "string", "maxLength": 120 },
+        "evaluation": { "type": "string", "enum": ["WithinLimit", "Alert", "ExceedsLimit", "Pending"] },
+        "status": { "type": "string", "enum": ["Draft", "Submitted", "Reviewed", "Approved", "Rejected"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sampleRecordId", "evaluation", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "Deviation": {
+      "title": "Deviation",
+      "description": "Out-of-limit or procedural deviation linked to a Sample Record or Result.",
+      "type": "object",
+      "properties": {
+        "deviationNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sampleRecordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "resultId": { "type": "string", "maxLength": 128 },
+        "severity": { "type": "string", "enum": ["Minor", "Major", "Critical"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Open", "UnderInvestigation", "Reviewed", "Approved", "Closed"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviationNo", "sampleRecordId", "severity", "summary", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "Investigation": {
+      "title": "Investigation",
+      "description": "Root-cause and CAPA investigation linked to a Deviation.",
+      "type": "object",
+      "properties": {
+        "investigationNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "deviationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "findings": { "type": "string", "maxLength": 2000 },
+        "capaSummary": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Open", "InProgress", "Reviewed", "Approved", "Closed"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["investigationNo", "deviationId", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Quality review decision referencing a target entity.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "decision": { "type": "string", "enum": ["Pending", "Recommended", "Returned", "InvestigationRequired"] },
+        "comments": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Open", "Completed", "Approved"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entityType", "entityId", "decision", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "Approval": {
+      "title": "Approval",
+      "description": "Immutable final approval decision referencing a target entity and Review.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewId": { "type": "string", "maxLength": 128 },
+        "decision": { "type": "string", "enum": ["Approved", "Rejected"] },
+        "comments": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Approved", "Rejected"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entityType", "entityId", "decision", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "ElectronicSignature": {
+      "title": "ElectronicSignature",
+      "description": "Append-only electronic signature record attributed to the authenticated signer.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "signerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "signerEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "signerRole": { "type": "string", "maxLength": 40 },
+        "meaning": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "signedDate": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entityType", "entityId", "signerUid", "signerEmail", "signerRole", "meaning", "signedDate", "createdBy", "createdDate"]
+    },
+    "AuditTrailEntry": {
+      "title": "AuditTrailEntry",
+      "description": "Append-only attributable audit trail entry.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entityType", "entityId", "action", "summary", "actorUid", "actorEmail", "actorRole", "timestamp"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with RBAC role and account status (no passwords or credentials).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "employeeId": { "type": "string", "maxLength": 40 },
+        "department": { "type": "string", "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["pending", "administrator", "qa", "qc_microbiology", "sampling_personnel", "reviewer", "approver"] },
+        "status": { "type": "string", "enum": ["pending", "active", "suspended", "inactive"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    },
+    "SystemConfiguration": {
+      "title": "SystemConfiguration",
+      "description": "Administrator-managed system settings (industry profile, numbering patterns, policies).",
+      "type": "object",
+      "properties": {
+        "configKey": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 500 },
+        "value": { "type": "object" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdDate": { "type": "string", "format": "date-time" },
+        "modifiedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configKey", "category", "value", "createdBy", "createdDate", "modifiedBy", "modifiedDate"]
+    }
+  },
+  "firestore": {
+    "/sites/{siteId}": { "schema": { "$ref": "#/entities/Site" }, "description": "Sites master collection." },
+    "/buildings/{buildingId}": { "schema": { "$ref": "#/entities/Building" }, "description": "Buildings master collection." },
+    "/departments/{departmentId}": { "schema": { "$ref": "#/entities/Department" }, "description": "Departments master collection." },
+    "/rooms/{roomId}": { "schema": { "$ref": "#/entities/Room" }, "description": "Rooms master collection." },
+    "/samplingLocations/{locationId}": { "schema": { "$ref": "#/entities/SamplingLocation" }, "description": "Sampling locations master collection." },
+    "/samplingPoints/{pointId}": { "schema": { "$ref": "#/entities/SamplingPoint" }, "description": "Sampling points master collection." },
+    "/samplingMethods/{methodId}": { "schema": { "$ref": "#/entities/SamplingMethod" }, "description": "Sampling methods master collection." },
+    "/environmentalMonitoringLimits/{limitId}": { "schema": { "$ref": "#/entities/EnvironmentalMonitoringLimit" }, "description": "Environmental monitoring alert/action limits." },
+    "/samplingPlans/{planId}": { "schema": { "$ref": "#/entities/SamplingPlan" }, "description": "Sampling plans and schedules." },
+    "/samplingWorksheets/{worksheetId}": { "schema": { "$ref": "#/entities/SamplingWorksheet" }, "description": "Sampling execution worksheets." },
+    "/sampleRecords/{sampleRecordId}": { "schema": { "$ref": "#/entities/SampleRecord" }, "description": "Individual sample records." },
+    "/incubationRecords/{incubationId}": { "schema": { "$ref": "#/entities/IncubationRecord" }, "description": "Incubation tracking records." },
+    "/microbialResults/{resultId}": { "schema": { "$ref": "#/entities/MicrobialResult" }, "description": "Microbial enumeration and particle results." },
+    "/deviations/{deviationId}": { "schema": { "$ref": "#/entities/Deviation" }, "description": "Environmental deviations." },
+    "/investigations/{investigationId}": { "schema": { "$ref": "#/entities/Investigation" }, "description": "Root-cause and CAPA investigations." },
+    "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/Review" }, "description": "Quality review records." },
+    "/approvals/{approvalId}": { "schema": { "$ref": "#/entities/Approval" }, "description": "Final approval records (immutable once created)." },
+    "/electronicSignatures/{signatureId}": { "schema": { "$ref": "#/entities/ElectronicSignature" }, "description": "Append-only electronic signatures." },
+    "/auditTrail/{auditId}": { "schema": { "$ref": "#/entities/AuditTrailEntry" }, "description": "Append-only immutable audit trail." },
+    "/userProfiles/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "PII-isolated user profiles with RBAC role and status." },
+    "/systemConfigurations/{configId}": { "schema": { "$ref": "#/entities/SystemConfiguration" }, "description": "Administrator-managed system configurations." }
+  }
+}

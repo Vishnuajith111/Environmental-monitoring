@@ -1,0 +1,86 @@
+export type LimsRoute =
+  | 'dash'
+  | 'grade'
+  | 'loc'
+  | 'sched'
+  | 'sip'
+  | 'sini'
+  | 'scal'
+  | 'samp'
+  | 'inc'
+  | 'anl'
+  | 'rev'
+  | 'coa'
+  | 'uns'
+  | 'coar'
+  | 'spr'
+  | 'expr'
+  | 'incr'
+  | 'colr'
+  | 'lhr'
+  | 'trd'
+  | 'rdr';
+
+export type EngineRoute = Exclude<LimsRoute, 'inc'>;
+
+export interface MenuSubItem {
+  t: string;
+  r?: EngineRoute;
+  i: string;
+  k?: MenuSubItem[];
+}
+
+export interface MenuGroup {
+  t: string;
+  i: string;
+  em?: number;
+  k?: MenuSubItem[];
+}
+
+export interface LimsCounts {
+  grades: number;
+  locations: number;
+  schedules: number;
+  samples: number;
+  coas: number;
+  audit: number;
+}
+
+export interface LimsSnapshot {
+  route: EngineRoute;
+  isNew: boolean;
+  industry: string;
+  industries: string[];
+  openGroups: Record<string, boolean>;
+  breadcrumbs: string[];
+}
+
+export interface LimsEngineApi {
+  go: (route: EngineRoute, isNew?: boolean) => void;
+  render: () => void;
+  attachObserver: () => void;
+  toggleGroup: (group: string) => void;
+  setIndustry: (industry: string) => void;
+  getIndustries: () => string[];
+  toast: (message: string) => void;
+  syncRoute: (route: EngineRoute, isNew?: boolean) => void;
+  getSnapshot: () => LimsSnapshot;
+  getMenu: () => MenuGroup[];
+  getTitles: () => Record<string, string[]>;
+  getCounts: () => LimsCounts;
+  exportState: () => Record<string, unknown>;
+  importState: (partial: Record<string, unknown>) => void;
+}
+
+export interface HeaderAction {
+  icon: string;
+  title: string;
+}
+
+export type PageDomain =
+  | 'dashboard'
+  | 'masters'
+  | 'sampling'
+  | 'incubation'
+  | 'results'
+  | 'reports';
