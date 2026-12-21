@@ -643,5 +643,62 @@ service cloud.firestore {
         && isValidAuditEntry(incoming());
       allow update, delete: if false;
     }
+
+    // ---- Direct Firestore Sync: EM Masters (Grades, Locations) & Schedules ----
+    function isValidEmSyncDoc(data, docId, validStatuses) {
+      return data.keys().hasAll(['recordId', 'status', 'payloadJson', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'])
+        && data.keys().hasOnly(['recordId', 'docKey', 'status', 'payloadJson', 'createdBy', 'createdDate', 'modifiedBy', 'modifiedDate'])
+        && isStr(data.recordId, 1, 200)
+        && isOptStr(data, 'docKey', 128)
+        && (!('docKey' in data) || data.docKey == docId)
+        && (data.status in validStatuses)
+        && isStr(data.payloadJson, 2, 120000)
+        && isStr(data.createdBy, 1, 128)
+        && data.createdDate is timestamp
+        && isStr(data.modifiedBy, 1, 128)
+        && data.modifiedDate is timestamp;
+    }
+
+    match /emGrades/{gradeDocId} {
+      allow get: if isValidId(gradeDocId) && isActiveUser();
+      allow list: if isActiveUser()
+        && existing().status in ['Active', 'Inactive', 'Pending Approval', 'Reverted', 'Approved', 'Rejected', 'Draft'];
+      allow create: if (isAdmin() || hasRole(['qa'])) && isValidId(gradeDocId)
+        && isValidEmSyncDoc(incoming(), gradeDocId, ['Active', 'Inactive', 'Pending Approval', 'Reverted', 'Approved', 'Rejected', 'Draft'])
+        && hasAuditFieldsCreate(incoming());
+      allow update: if (isAdmin() || hasRole(['qa'])) && isValidId(gradeDocId)
+        && isValidEmSyncDoc(incoming(), gradeDocId, ['Active', 'Inactive', 'Pending Approval', 'Reverted', 'Approved', 'Rejected', 'Draft'])
+        && incoming().recordId == existing().recordId
+        && hasAuditFieldsUpdate(incoming());
+      allow delete: if false;
+    }
+
+    match /emLocations/{locDocId} {
+      allow get: if isValidId(locDocId) && isActiveUser();
+      allow list: if isActiveUser()
+        && existing().status in ['Active', 'Inactive', 'Pending Approval', 'Reverted', 'Approved', 'Rejected', 'Draft'];
+      allow create: if (isAdmin() || hasRole(['qa'])) && isValidId(locDocId)
+        && isValidEmSyncDoc(incoming(), locDocId, ['Active', 'Inactive', 'Pending Approval', 'Reverted', 'Approved', 'Rejected', 'Draft'])
+        && hasAuditFieldsCreate(incoming());
+      allow update: if (isAdmin() || hasRole(['qa'])) && isValidId(locDocId)
+        && isValidEmSyncDoc(incoming(), locDocId, ['Active', 'Inactive', 'Pending Approval', 'Reverted', 'Approved', 'Rejected', 'Draft'])
+        && incoming().recordId == existing().recordId
+        && hasAuditFieldsUpdate(incoming());
+      allow delete: if false;
+    }
+
+    match /emSchedules/{schedDocId} {
+      allow get: if isValidId(schedDocId) && isActiveUser();
+      allow list: if isActiveUser()
+        && existing().status in ['Active', 'On Hold', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'];
+      allow create: if (isAdmin() || hasRole(['qa'])) && isValidId(schedDocId)
+        && isValidEmSyncDoc(incoming(), schedDocId, ['Active', 'On Hold', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'])
+        && hasAuditFieldsCreate(incoming());
+      allow update: if (isAdmin() || hasRole(['qa'])) && isValidId(schedDocId)
+        && isValidEmSyncDoc(incoming(), schedDocId, ['Active', 'On Hold', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'])
+        && incoming().recordId == existing().recordId
+        && hasAuditFieldsUpdate(incoming());
+      allow delete: if false;
+    }
   }
 }

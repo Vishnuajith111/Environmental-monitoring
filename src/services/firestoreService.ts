@@ -169,6 +169,13 @@ export async function updateUserRoleAndStatus(
       summary: `Updated ${target.email}: role ${target.role} -> ${updates.role}, status ${target.status} -> ${updates.status}`,
       reason: clampStr(updates.reason, 500, 'Administrative access update'),
     });
+
+    // Keep the PII-free active in-charge displayName directory synchronized
+    try {
+      await syncActiveInchargeDirectory(actor);
+    } catch {
+      // Non-fatal; directory will also resync on next admin session load
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -261,5 +268,348 @@ export async function listRecentAuditTrail(): Promise<Array<Record<string, unkno
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+/* ---------- PII-free Active Monitoring In-charge Directory ---------- */
+
+export async function syncActiveInchargeDirectory(
+  actor: UserProfileDoc,
+  profiles?: UserProfileDoc[]
+): Promise<string[]> {
+  const path = 'systemConfigurations/incharge_directory';
+  const ref = doc(db, 'systemConfigurations', 'incharge_directory');
+  try {
+    const list = profiles ?? (await listUserProfiles());
+    const names = Array.from(
+      new Set(
+        list
+          .filter((p) => p.status === 'active' && p.role !== 'pending')
+          .map((p) => clampStr(p.displayName, 120))
+          .filter(Boolean)
+      )
+    ).slice(0, 200);
+
+    const snap = await getDoc(ref);
+    const valuePayload = {
+      names,
+      updatedAtIso: new Date().toISOString(),
+    };
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        configKey: 'incharge_directory',
+        category: 'directory',
+        description: 'Display names of active users available for Monitoring In-charge assignment.',
+        value: valuePayload,
+        createdBy: actor.uid,
+        createdDate: serverTimestamp(),
+        modifiedBy: actor.uid,
+        modifiedDate: serverTimestamp(),
+      });
+    } else {
+      const existingNames = Array.isArray(snap.data()?.value?.names)
+        ? (snap.data().value.names as string[])
+        : [];
+      const changed =
+        existingNames.length !== names.length ||
+        existingNames.some((n, i) => n !== names[i]);
+      if (changed) {
+        await updateDoc(ref, {
+          value: valuePayload,
+          modifiedBy: actor.uid,
+          modifiedDate: serverTimestamp(),
+        });
+      }
+    }
+    return names;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadActiveInchargeDirectory(): Promise<string[]> {
+  const path = 'systemConfigurations/incharge_directory';
+  try {
+    const snap = await getDoc(doc(db, 'systemConfigurations', 'incharge_directory'));
+    if (!snap.exists()) return [];
+    const raw = snap.data()?.value?.names;
+    if (!Array.isArray(raw)) return [];
+    return Array.from(
+      new Set(raw.map((x) => clampStr(x, 120)).filter(Boolean))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+/* ---------- Direct Firestore Sync: EM Masters (Grades, Locations) & Schedules ---------- */
+
+const VALID_MASTER_STATUSES = [
+  'Active',
+  'Inactive',
+  'Pending Approval',
+  'Reverted',
+  'Approved',
+  'Rejected',
+  'Draft',
+] as const;
+
+const VALID_SCHED_STATUSES = [
+  'Active',
+  'On Hold',
+  'Terminated',
+  'Inactive',
+  'Pending Approval',
+  'Approved',
+  'Rejected',
+  'Draft',
+] as const;
+
+const INCHARGE_MAP_RECORD_ID = '__incharge_map__';
+const emSyncCache = new Map<string, string>();
+
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function toSafeDocId(rawId: string): string {
+  const source = String(rawId ?? '').trim() || 'record';
+  const encoded = source.replace(/[^a-zA-Z0-9-]/g, (ch) => `_X${ch.charCodeAt(0).toString(16)}_`);
+  if (encoded.length <= 110) return encoded;
+  return `${encoded.slice(0, 96)}_H${fnv1aHex(source)}`;
+}
+
+function normalizeEmStatus(raw: unknown, allowed: readonly string[], fallback = 'Active'): string {
+  const candidate = clampStr(raw, 40, fallback);
+  return allowed.includes(candidate) ? candidate : fallback;
+}
+
+export interface EmMastersAndSchedules {
+  grades: Array<Record<string, unknown>>;
+  locs: Array<Record<string, unknown>>;
+  scheds: Array<Record<string, unknown>>;
+  incharge: Record<string, string>;
+}
+
+export async function loadEmMastersAndSchedules(): Promise<EmMastersAndSchedules> {
+  const result: EmMastersAndSchedules = {
+    grades: [],
+    locs: [],
+    scheds: [],
+    incharge: {},
+  };
+
+  try {
+    const [gradeSnap, locSnap, schedSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'emGrades'),
+          where('status', 'in', [...VALID_MASTER_STATUSES]),
+          limit(200)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'emLocations'),
+          where('status', 'in', [...VALID_MASTER_STATUSES]),
+          limit(300)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'emSchedules'),
+          where('status', 'in', [...VALID_SCHED_STATUSES]),
+          limit(300)
+        )
+      ),
+    ]);
+
+    gradeSnap.docs.forEach((d) => {
+      const json = d.data()?.payloadJson;
+      if (typeof json !== 'string') return;
+      try {
+        const parsed = JSON.parse(json) as Record<string, unknown>;
+        if (parsed && typeof parsed.id === 'string') {
+          result.grades.push(parsed);
+          emSyncCache.set(`emGrades/${d.id}`, json);
+        }
+      } catch {
+        // Skip malformed document payload
+      }
+    });
+
+    locSnap.docs.forEach((d) => {
+      const json = d.data()?.payloadJson;
+      if (typeof json !== 'string') return;
+      try {
+        const parsed = JSON.parse(json) as Record<string, unknown>;
+        if (parsed && typeof parsed.id === 'string') {
+          result.locs.push(parsed);
+          emSyncCache.set(`emLocations/${d.id}`, json);
+        }
+      } catch {
+        // Skip malformed document payload
+      }
+    });
+
+    schedSnap.docs.forEach((d) => {
+      const data = d.data();
+      const json = data?.payloadJson;
+      if (typeof json !== 'string') return;
+      try {
+        const parsed = JSON.parse(json) as Record<string, unknown>;
+        if (data?.recordId === INCHARGE_MAP_RECORD_ID && parsed && typeof parsed === 'object') {
+          result.incharge = parsed as Record<string, string>;
+          emSyncCache.set(`emSchedules/${d.id}`, json);
+        } else if (parsed && typeof parsed.id === 'string') {
+          result.scheds.push(parsed);
+          emSyncCache.set(`emSchedules/${d.id}`, json);
+        }
+      } catch {
+        // Skip malformed document payload
+      }
+    });
+
+    return result;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'emGrades|emLocations|emSchedules');
+  }
+}
+
+async function upsertEmRecord(
+  colName: 'emGrades' | 'emLocations' | 'emSchedules',
+  actor: UserProfileDoc,
+  recordId: string,
+  status: string,
+  payloadJson: string
+): Promise<boolean> {
+  if (payloadJson.length < 2 || payloadJson.length > 120000) return false;
+  const docId = toSafeDocId(recordId);
+  const cacheKey = `${colName}/${docId}`;
+  if (emSyncCache.get(cacheKey) === payloadJson) return false;
+
+  const ref = doc(db, colName, docId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        recordId: clampStr(recordId, 200),
+        docKey: docId,
+        status,
+        payloadJson,
+        createdBy: actor.uid,
+        createdDate: serverTimestamp(),
+        modifiedBy: actor.uid,
+        modifiedDate: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        docKey: docId,
+        status,
+        payloadJson,
+        modifiedBy: actor.uid,
+        modifiedDate: serverTimestamp(),
+      });
+    }
+    emSyncCache.set(cacheKey, payloadJson);
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${colName}/${docId}`);
+  }
+}
+
+export async function saveEmMastersAndSchedules(
+  actor: UserProfileDoc,
+  state: Record<string, unknown>
+): Promise<number> {
+  if (!['administrator', 'qa'].includes(actor.role) || actor.status !== 'active') {
+    return 0;
+  }
+
+  let writes = 0;
+
+  const grades = Array.isArray(state.grades) ? (state.grades as Array<Record<string, unknown>>) : [];
+  for (const g of grades) {
+    if (!g || typeof g.id !== 'string') continue;
+    const status = normalizeEmStatus(g.st, VALID_MASTER_STATUSES, 'Active');
+    const json = JSON.stringify(g);
+    if (await upsertEmRecord('emGrades', actor, g.id, status, json)) {
+      writes++;
+    }
+  }
+
+  const locs = Array.isArray(state.locs) ? (state.locs as Array<Record<string, unknown>>) : [];
+  for (const l of locs) {
+    if (!l || typeof l.id !== 'string') continue;
+    const status = normalizeEmStatus(l.st, VALID_MASTER_STATUSES, 'Active');
+    const json = JSON.stringify(l);
+    if (await upsertEmRecord('emLocations', actor, l.id, status, json)) {
+      writes++;
+    }
+  }
+
+  const scheds = Array.isArray(state.scheds) ? (state.scheds as Array<Record<string, unknown>>) : [];
+  for (const s of scheds) {
+    if (!s || typeof s.id !== 'string') continue;
+    const status = normalizeEmStatus(s.st, VALID_SCHED_STATUSES, 'Active');
+    const json = JSON.stringify(s);
+    if (await upsertEmRecord('emSchedules', actor, s.id, status, json)) {
+      writes++;
+    }
+  }
+
+  if (state.incharge && typeof state.incharge === 'object') {
+    const json = JSON.stringify(state.incharge);
+    if (json.length <= 120000) {
+      if (await upsertEmRecord('emSchedules', actor, INCHARGE_MAP_RECORD_ID, 'Active', json)) {
+        writes++;
+      }
+    }
+  }
+
+  return writes;
+}
+
+/* ---------- Immutable Electronic Signature & Audit Logger ---------- */
+
+export async function recordEngineSignatureAndAudit(
+  actor: UserProfileDoc,
+  params: {
+    entityType: string;
+    entityId: string;
+    meaning: string;
+    reason?: string;
+    summary: string;
+  }
+): Promise<void> {
+  const sigPath = 'electronicSignatures';
+  try {
+    await addDoc(collection(db, sigPath), {
+      entityType: clampStr(params.entityType, 60, 'EnvironmentalMonitoring'),
+      entityId: clampStr(params.entityId, 128, 'workspace-action'),
+      signerUid: actor.uid,
+      signerEmail: clampStr(actor.email, 254),
+      signerRole: clampStr(actor.role, 40, 'pending'),
+      meaning: clampStr(params.meaning, 200, 'Electronic signature applied'),
+      signedDate: serverTimestamp(),
+      createdBy: actor.uid,
+      createdDate: serverTimestamp(),
+    });
+
+    await writeAuditTrailEntry(actor, {
+      entityType: params.entityType,
+      entityId: params.entityId,
+      action: 'ElectronicSignature',
+      summary: params.summary,
+      reason: params.reason,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, sigPath);
   }
 }

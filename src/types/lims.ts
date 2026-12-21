@@ -55,6 +55,19 @@ export interface LimsSnapshot {
   breadcrumbs: string[];
 }
 
+export interface LimsConfirmRequest {
+  title: string;
+  message: string;
+  requireRemark: boolean;
+  onConfirm: (remark: string) => void;
+}
+
+export interface LimsUiHandlers {
+  onConfirm?: ((req: LimsConfirmRequest) => void) | null;
+  onToast?: ((message: string) => void) | null;
+  onAudit?: ((auditType: string, message: string) => void) | null;
+}
+
 export interface LimsEngineApi {
   go: (route: EngineRoute, isNew?: boolean) => void;
   render: () => void;
@@ -63,6 +76,8 @@ export interface LimsEngineApi {
   setIndustry: (industry: string) => void;
   getIndustries: () => string[];
   toast: (message: string) => void;
+  setUiHandlers: (handlers: LimsUiHandlers) => void;
+  setUsers: (names: string[], currentName?: string, currentId?: string) => void;
   syncRoute: (route: EngineRoute, isNew?: boolean) => void;
   getSnapshot: () => LimsSnapshot;
   getMenu: () => MenuGroup[];

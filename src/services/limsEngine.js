@@ -6,6 +6,7 @@ const __reactShell = true;
 let __initialized = false;
 let __api = null;
 const __listeners = new Set();
+let __uiHandlers = { onConfirm: null, onToast: null, onAudit: null };
 function __emit() {
   if (!__api) return;
   const snap = __api.getSnapshot();
@@ -78,10 +79,23 @@ function nav(){const nv=$("#nav");if(nv&&!__reactShell){let h="";for(const m of 
 /* Print / Save as PDF: every Print button goes through here. If the browser blocks printing (e.g. a sandboxed preview) the user is told how to get the PDF. */
 let PRN_OK=false;addEventListener("beforeprint",()=>{PRN_OK=true});
 function doPrint(){PRN_OK=false;try{window.print()}catch(e){}setTimeout(()=>{if(!PRN_OK)toast("Printing is blocked in this preview – open the HTML file in your browser, press Print and choose 'Save as PDF'")},800)}
-function toast(t){const d=document.createElement("div");d.className="toast";d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2200)}
+function toast(t){
+ if(__uiHandlers.onToast){__uiHandlers.onToast(String(t??""));return;}
+ const d=document.createElement("div");d.className="toast";d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2200)
+}
 /* ---- Confirmation + remark: every "Submit" button (or any button given cf:{}) asks for confirmation first ---- */
 const CONF={remark:""},CONF_REQ=false; /* set CONF_REQ=true to make the remark mandatory on every submit */
-function askConfirm(o){const v=document.createElement("div");v.className="ov cfo";
+function askConfirm(o){
+ if(__uiHandlers.onConfirm){
+  __uiHandlers.onConfirm({
+   title:o.title||"Electronic Signature",
+   message:o.msg||"Confirm this controlled action",
+   requireRemark:Boolean(o.req),
+   onConfirm:(r)=>{CONF.remark=r||"";try{o.ok(r||"")}finally{CONF.remark=""}}
+  });
+  return;
+ }
+ const v=document.createElement("div");v.className="ov cfo";
  v.innerHTML=`<div class="md cfm"><h3>${o.title||"Confirm Submission"}</h3><div class="bd"><div class="cfq">${o.msg}</div><div class="f${o.req?" rq":""}"><label>Remark${o.req?"":" (optional)"}</label><textarea class="i" id="cf_rm" rows="3" placeholder="${o.req?"Remark is required":"Enter remark"}"></textarea></div></div><div class="ft"></div></div>`;
  const ft=v.querySelector(".ft"),mk=(t,c,f)=>{const x=document.createElement("button");x.className="btn "+c;x.textContent=t;x.onclick=f;ft.append(x)};
  mk("Cancel","g",()=>v.remove());
@@ -166,9 +180,10 @@ let ind="General";const IN=()=>IND[ind];
 const db={grades:[...FDA,...EU].map(n=>({n,id:n,d:"",st:"Active",c:"26-OCT-2026 02:09 PM"})),
 locs:[],scheds:[],samples:[],audit:[],coas:[]};
 let seq={s:0,ar:0,coa:0};
-const aud=(ty,d)=>db.audit.push({t:fmt(),ty,d:d+(CONF.remark?" · Remark: "+esc(CONF.remark):"")});
-/* Application users available for 'Monitoring In-charge'. Replace with the real users API/list. */
-const APP_USERS=["Vishnu Ajith","Anita Rao","Rahul Sharma","Priya Nair","Suresh Kumar","Meena Iyer"];
+const aud=(ty,d)=>{const msg=d+(CONF.remark?" · Remark: "+esc(CONF.remark):"");db.audit.push({t:fmt(),ty,d:msg});if(__uiHandlers.onAudit)__uiHandlers.onAudit(ty,msg);};
+/* Active application users available for dropdowns; populated dynamically from Firestore */
+const __SEED_USERS=["Vishnu Ajith","Anita Rao","Rahul Sharma","Priya Nair","Suresh Kumar","Meena Iyer"];
+let APP_USERS=[];
 /* Sample ID: one global serial sequence across all schedules, assigned once on initial submission */
 const nextSampleId=()=>"SMP-EM-26-"+String(++seq.ar).padStart(4,"0");
 db.incharge=db.incharge||{};const icKey=(c,lid)=>c.id+"|"+c.due+"|"+lid;
@@ -522,7 +537,7 @@ if(calH)document.removeEventListener("click",calH);calH=e=>{if(!document.querySe
 $("#cg").onclick=e=>{const m=e.target.closest("[data-d]");if(m)dayModal(m.dataset.d,tabNow())};
 draw()};
 /* ===== Sampling workflow: Collection > Incubation > Logging > Validation > (OOS) > QA Approval > COA ===== */
-const ME="Vishnu Ajith",ME_ID="vishnu.ajith";seq.dev=seq.dev||0;
+let ME="User",ME_ID="user";seq.dev=seq.dev||0;
 const MEDIA=[{b:"MP-1045",n:"TSA 90 mm settle plate",exp:"2027-02-15"},{b:"MP-1046",n:"TSA 55 mm contact plate",exp:"2027-01-20"},{b:"MP-1047",n:"SDA 90 mm plate",exp:"2026-12-31"},{b:"MP-0988",n:"TSA 90 mm settle plate",exp:"2026-10-31"}];
 const INCUB=[{id:"INC-04",n:"Microbiology (TSA)",temp:"30–35 °C",hrs:72},{id:"INC-05",n:"Fungal (SDA)",temp:"20–25 °C",hrs:120},{id:"INC-06",n:"Microbiology (TSA)",temp:"30–35 °C",hrs:72}];
 const SHELF=["Shelf A1","Shelf A2","Shelf B1","Shelf B2","Shelf C1","Shelf C2"];
@@ -948,7 +963,7 @@ PAGES.anl=()=>{const LGT=["All","Pending Result Entry","Not Yet Submitted"],q=(u
 /* ---------- 4. Validation (Sample Analysis) ---------- */
 SA.dev=s=>askConfirm({title:"Raise Deviation",msg:`Raise a deviation for the failed result of <b>${esc(s.ar)}</b> (${esc(s.val+" "+s.u)})?<span class="cfs">A deviation ID is generated and the result must be investigated before approval.</span>`,ok:()=>{s.oos={dev:"DEV-26-"+p4(++seq.dev),st:"Open",at:fmt()};trl(s,"Deviation "+s.oos.dev+" raised for failed result",ME);aud("OOS","Deviation "+s.oos.dev+" raised for "+s.ar+" – "+s.val+" "+s.u);toast("Deviation "+s.oos.dev+" generated");render()}});
 SA.validate=s=>{const ck=["Incubation time and temperature conditions were met","Media batch is valid and was within expiry","Plate reading and colony count verified against the plate","Result transcribed correctly and limit status confirmed"];
- modal("Sample Validation – "+esc(s.ar),inf(s)+(s.rej?`<div class="flow">Previously returned by QA: ${esc(s.rej)}</div>`:"")+`<div class="mt" style="margin:8px 0 4px;font-weight:600">Validation Checklist</div>`+ck.map((c,i)=>`<label class="capa"><input type="checkbox" id="vk${i}"><span>${c}</span></label>`).join("")+fld("Validated By",usel("vb",APP_USERS[1]))+`<div class="sm2" style="margin:-8px 0 10px 160px">Must be a different person from the analyst who logged the result (${esc(s.rdBy||"--")}).</div>`+fld("Remarks / Return Reason",ta("vr","Required only when returning for re-logging")),
+ modal("Sample Validation – "+esc(s.ar),inf(s)+(s.rej?`<div class="flow">Previously returned by QA: ${esc(s.rej)}</div>`:"")+`<div class="mt" style="margin:8px 0 4px;font-weight:600">Validation Checklist</div>`+ck.map((c,i)=>`<label class="capa"><input type="checkbox" id="vk${i}"><span>${c}</span></label>`).join("")+fld("Validated By",usel("vb",APP_USERS[1]||APP_USERS[0]||ME))+`<div class="sm2" style="margin:-8px 0 10px 160px">Must be a different person from the analyst who logged the result (${esc(s.rdBy||"--")}).</div>`+fld("Remarks / Return Reason",ta("vr","Required only when returning for re-logging")),
  [{t:"Validate",f:o=>{const by=o.querySelector("#vb").value;if(!ck.every((c,i)=>o.querySelector("#vk"+i).checked)){toast("Complete every item on the validation checklist");return false}
   if(by==s.rdBy){toast("Validator must be different from the analyst who logged the result");return false}
   s.stage="Validated";s.valBy=by;s.valOn=fmt();delete s.rej;trl(s,"Result validated",by);aud("Validation","Result validated for "+s.ar+" by "+by);toast("Validated – sent for QA approval");render()}},
@@ -962,7 +977,7 @@ SA.oos=s=>{const d=s.oos,chk=o=>INVCK.every((c,i)=>o.querySelector("#ick"+i).val
  modal("Investigation – "+esc(d.dev),`<div class="note-r"><b>${esc(d.dev)}</b> – ${esc(s.ar)}: <b>${esc(s.val+" "+s.u)}</b> (${limInfo(s).txt}). Result is frozen pending the investigation outcome.</div>`+(s.invReason?`<div class="flow">Sent for investigation by reviewer: ${esc(s.invReason)}</div>`:"")+kv([["Location",lk(PI(s.loc).loc)+" / "+esc(s.loc.split("/").pop())],["Method",esc(s.m)],["Grade/ISO",esc(s.g)]])
   +`<div class="mt" style="margin:8px 0 4px;font-weight:600">Investigation Checklist</div><div class="tblw"><table class="mini" style="margin:0"><thead><tr><th style="width:40px">#</th><th>Checklist item</th><th style="width:150px">Response</th></tr></thead><tbody>${INVCK.map((c,i)=>`<tr><td>${i+1}</td><td>${esc(c)}</td><td><select class="i" id="ick${i}">${opts(["Yes","No","N/A"],"Select")}</select></td></tr>`).join("")}</tbody></table></div>`
   +`<div style="margin-top:12px"></div>`+fld("Root Cause Category",`<select class="i" id="oc">${opts(RC,"Select category")}</select>`).replace('class="f"','class="f rq"')+fld("Investigation Findings",ta("od","Describe the investigation findings…")).replace('class="f"','class="f rq"')
-  +`<div class="mt" style="margin:8px 0 4px;font-weight:600">Corrective / Preventive Actions (CAPA) <span class="sm2">(select at least one)</span></div>`+CAPA.map((c,i)=>`<label class="capa"><input type="checkbox" id="ck${i}"><span><b>${c[0]}</b><small>${c[1]}</small></span></label>`).join("")+fld("Investigator",usel("oi",APP_USERS[2])),
+  +`<div class="mt" style="margin:8px 0 4px;font-weight:600">Corrective / Preventive Actions (CAPA) <span class="sm2">(select at least one)</span></div>`+CAPA.map((c,i)=>`<label class="capa"><input type="checkbox" id="ck${i}"><span><b>${c[0]}</b><small>${c[1]}</small></span></label>`).join("")+fld("Investigator",usel("oi",APP_USERS[2]||APP_USERS[0]||ME)),
  [{t:"Submit Investigation",pre:chk,cf:{msg:`Submit the investigation checklist for <b>${esc(s.ar)}</b>?<span class="cfs">You can then decide the outcome (Pass / Fail) and enter the final result.</span>`},f:o=>{
   if(!INVCK.every((c,i)=>o.querySelector("#ick"+i).value)){toast("Answer every item of the investigation checklist");return false}
   const rc=o.querySelector("#oc").value,ds=o.querySelector("#od").value.trim(),cp=CAPA.filter((c,i)=>o.querySelector("#ck"+i).checked).map(c=>c[0]),by=o.querySelector("#oi").value;
@@ -1002,19 +1017,19 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-appr]");if
 /* ---------- 6. QA review & e-signature ---------- */
 SA.rev=ACT.rev=s=>{const o=s.oos,openDev=!!(o&&!o.rc&&o.st!="Closed"),needDev=s.pf=="Fail"&&!o;
  const note=needDev?`<div class="note-r">Failed result – raise a deviation from the grid (<b>Raise Deviation</b>) before this result can be approved.</div>`:openDev?`<div class="note-r"><b>${esc(o.dev)}</b> was raised automatically (action limit exceeded). It must be investigated before this result can be approved.</div>`:o&&o.rc?`<div class="note-r"><b>${esc(o.dev)}</b> – ${esc(o.st)}<br><b>Root cause:</b> ${esc(o.rc)}<br>${esc(o.desc)}<br><b>CAPA:</b> ${o.capa.map(esc).join(", ")}${o.dec?`<br><b>Investigation outcome:</b> ${esc(o.dec)} · final result ${esc(s.val+" "+(s.u||""))}`+(o.orig?` (original ${esc(o.orig.val+" "+(o.orig.u||""))})`:"")+(o.rem?`<br>${esc(o.rem)}`:""):""}<br><span class="sm2">Investigator: ${esc(o.by)}</span></div>`:"";
- const sig=m=>m.querySelector("#ep").value;
+ const sig=m=>__uiHandlers.onConfirm?true:(m.querySelector("#ep")?m.querySelector("#ep").value:"ok");
  const B=[];
- if(!openDev&&!needDev)B.push({t:"Approve & Sign",cf:{title:"Confirm Approval",msg:`Approve the result of <b>${esc(s.ar)}</b> (${esc(s.val+" "+s.u)}) and sign electronically?<span class="cfs">Schedule ${esc(s.sch)} · ${esc(s.loc.split("/").pop())} · ${esc(s.m)}</span>`},f:m=>{if(!sig(m)){toast("Password is required to sign");return false}
+ if(!openDev&&!needDev)B.push({t:"Approve & Sign",cf:{title:"Electronic Signature",msg:`Approve the result of ${esc(s.ar)} (${esc(s.val+" "+s.u)}) · Schedule ${esc(s.sch)} · ${esc(s.loc.split("/").pop())} · ${esc(s.m)}`},f:m=>{if(!sig(m)){toast("Password is required to sign");return false}
   s.stage="Approved";s.appOn=fmt();s.appBy=ME;if(o){o.st="Closed";o.closed=fmt()}trl(s,"Approved – e-signed by "+ME_ID+(o?" (deviation "+o.dev+" closed)":""),ME);aud("E-Signature","Approved "+s.ar+" – signed by "+ME_ID);toast("Approved and signed"+(o?" – "+o.dev+" closed":""));render()}});
- B.push({t:"Re-log",c:"rd",cf:{title:"Confirm Re-logging",req:true,msg:`Send <b>${esc(s.ar)}</b> back to Sample Logging for re-entry of the result?<span class="cfs">State the reason for re-logging in the remark.</span>`},f:m=>{if(!sig(m)){toast("Password is required to sign");return false}
+ B.push({t:"Re-log",c:"rd",cf:{title:"Electronic Signature",req:true,msg:`Send ${esc(s.ar)} back to Sample Logging for re-entry of the result.`},f:m=>{if(!sig(m)){toast("Password is required to sign");return false}
   const pv=s.val+" "+s.u+" – "+(s.pf||"");s.stage="Collected";s.rej=CONF.remark;s.relog=(s.relog||0)+1;s.val=null;delete s.lim;delete s.pf;delete s.early;
   if(o&&!o.rc){trl(s,"Deviation "+o.dev+" withdrawn – result sent for re-logging","System");aud("OOS","Deviation "+o.dev+" withdrawn for "+s.ar);delete s.oos}
   trl(s,"Sent back to Sample Logging for re-logging (previous result "+pv+")",ME);aud("Review","Re-log requested for "+s.ar);toast("Returned to Sample Logging for re-entry");render()}});
- B.push({t:"Send for Investigation",c:"o",cf:{title:"Confirm Investigation",req:true,msg:`Send <b>${esc(s.ar)}</b> for investigation?<span class="cfs">A deviation is raised if none exists. State the reason in the remark.</span>`},f:m=>{if(!sig(m)){toast("Password is required to sign");return false}
+ B.push({t:"Send for Investigation",c:"o",cf:{title:"Electronic Signature",req:true,msg:`Send ${esc(s.ar)} for investigation. A deviation is raised if none exists.`},f:m=>{if(!sig(m)){toast("Password is required to sign");return false}
   s.stage="Investigation";s.invReason=CONF.remark;s.invOn=fmt();let d=s.oos;if(!d){d=s.oos={dev:"DEV-26-"+p4(++seq.dev),st:"Open",at:fmt()};trl(s,"Deviation "+d.dev+" raised by reviewer","System")}else if(d.rc){d.st="Returned by QA";delete d.rc;delete d.dec;delete d.ck}
   trl(s,"Sent for investigation – "+d.dev,ME);aud("Review","Sent "+s.ar+" for investigation ("+d.dev+")");toast("Sent for investigation – "+d.dev);render();setTimeout(()=>SA.oos(s),0)}});
  modal("Review & Approval – "+esc(s.ar)+" · Schedule "+esc(s.sch),inf(s,1)+`<h4 style="margin:10px 0 4px">Activity Details <span class="sm2">(view only)</span></h4>`+actTbl(s,1)+note+trailBox(s)
-  +`<div class="wsl"><button class="btn o" data-wsds="1">${ic("clip")} View Datasheet</button></div><div class="esig"><h4>Electronic Signature</h4>`+fld("Username",`<input class="i" readonly value="${ME_ID}">`)+fld("Password",`<input class="i" type="password" id="ep" placeholder="Enter password to sign" autocomplete="off">`).replace('class="f"','class="f rq"')+`<div class="sm2">Decide: <b>Approve</b>, send back for <b>Re-log</b>, or <b>Send for Investigation</b>. Re-log and Investigation need a remark.</div></div>`,B);widen();wireWS(lastModal(),s)};
+  +`<div class="wsl"><button class="btn o" data-wsds="1">${ic("clip")} View Datasheet</button></div><div class="sm2" style="margin-top:8px">Decide: <b>Approve</b>, send back for <b>Re-log</b>, or <b>Send for Investigation</b>. You will be asked to sign electronically in the next step.</div>`,B);widen();wireWS(lastModal(),s)};
 ACT.validate=SA.validate;ACT.oosi=SA.oos;ACT.log=SA.log;SA.oos=SA.oos;
 
 /* ---------- list pages ---------- */
@@ -1048,8 +1063,8 @@ const bulkAppr=(id,due)=>{const c=cycles().find(z=>z.id==id&&String(z.due)==due)
  const pts=new Set(rs.map(x=>x.loc)).size;
  modal("Bulk Approval – "+esc(c.id+"/"+c.no)+" · "+esc(c.name),kv([["Schedule",esc(c.id+"/"+c.no)+" – "+esc(c.name)],["Due Date",D(c.due)],["Selected",`${rs.length} method(s) across ${pts} sampling point(s)`]])
   +`<div class="tblw"><table class="mini"><thead><tr><th>Sampling Point</th><th>Monitoring Method</th><th>Sample ID</th><th>Result</th><th>Result Status</th><th>Limit Status</th></tr></thead><tbody>${rs.map(x=>`<tr><td><b>${esc(x.loc.split("/").pop())}</b></td><td>${esc(x.m)}</td><td>${esc(x.ar)}</td><td>${esc(x.val+" "+(x.u||""))}</td><td>${sp(x.pf||pfOf(x.lim))}</td><td>${sp(x.lim||"Within Limit")}</td></tr>`).join("")}</tbody></table></div>`
-  +`<div class="esig"><h4>Electronic Signature</h4>`+fld("Username",`<input class="i" readonly value="${ME_ID}">`)+fld("Password",`<input class="i" type="password" id="ep" placeholder="Enter password to sign" autocomplete="off">`).replace('class="f"','class="f rq"')+`<div class="sm2">One signature approves every method listed above. Methods with an open deviation cannot be selected.</div></div>`,
-  [{t:"Approve "+rs.length+" & Sign",cf:{title:"Confirm Bulk Approval",msg:`Approve <b>${rs.length}</b> method(s) of schedule <b>${esc(c.id+"/"+c.no)}</b> and sign electronically?`},f:m=>{if(!m.querySelector("#ep").value){toast("Password is required to sign");return false}
+  +`<div class="sm2" style="margin-top:8px">One electronic signature approves every method listed above. Methods with an open deviation cannot be selected.</div>`,
+  [{t:"Approve "+rs.length+" & Sign",cf:{title:"Electronic Signature",msg:`Approve ${rs.length} method(s) of schedule ${esc(c.id+"/"+c.no)} and sign electronically.`},f:m=>{if(!__uiHandlers.onConfirm&&m.querySelector("#ep")&&!m.querySelector("#ep").value){toast("Password is required to sign");return false}
    rs.forEach(s=>{const o=s.oos;s.stage="Approved";s.appOn=fmt();s.appBy=ME;if(o){o.st="Closed";o.closed=fmt()}trl(s,"Approved – e-signed by "+ME_ID+(o?" (deviation "+o.dev+" closed)":"")+" · bulk approval",ME);delete ui.sel[s.ar]});
    aud("E-Signature","Bulk approval of "+rs.length+" sample(s) in "+c.id+"/"+c.no+" – "+rs.map(x=>x.ar).join(", ")+" – signed by "+ME_ID);toast(rs.length+" method(s) approved and signed");render()}}]);widen()};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-bulk]");if(!b)return;e.stopPropagation();const[id,due]=b.dataset.bulk.split("|");bulkAppr(id,due)});
@@ -1165,7 +1180,7 @@ PAGES.coar=()=>{const data=[...db.coas],cy=cycles();
  $(".pt").insertAdjacentHTML("afterend",`<div class="flow">Only generated COA/Reports are listed. Open one to view the final certificate, or print it – each print is recorded.</div>`)};
 
 /* ---------- demo data: spread existing samples across the new workflow stages ---------- */
-(()=>{const now=Date.now(),U=APP_USERS,INC=INCUB[0],IH=INC.hrs*H1;
+(()=>{const now=Date.now(),U=__SEED_USERS,INC=INCUB[0],IH=INC.hrs*H1;
  const fillDS=(s,upto)=>{const ds=ensureDS(s),T=dsTpl(s);["sam","inc","col"].slice(0,upto).forEach(ph=>T.steps[ph].forEach((r,i)=>{ds.rec[ph+i]=r[1]=="ck"?"Done":r[1]=="tm"?"09:15":r[1]=="nm"?"32.5":"No abnormality observed"}));
   ds.inv=[{t:"med",id:"EM/MED/1",b:"MP-1045",prep:"MPR-1045",inw:"INW-MP-1045",usg:"USG-MED-"+p4(++seq.usg),qty:"1"}];if(upto>=1)ds.inv.push({t:"ins",id:"EM/INS/1",n:"INS-INC-04",cal:"CAL-26-0112",usg:"USG-INS-"+p4(++seq.usg),ref:"",uf:"Sample Analysis",s:"",e:""});ds.v=upto;ds.log.push({a:"Entries saved during "+PHN[["sam","inc","col"][Math.max(0,upto-1)]],u:ME,t:fmt()})};
  /* build the history of a sample whose incubation ended <incEndAgoH> hours ago, up to completed phase <upto> (1 sampling, 2 incubation, 3 collection) */
@@ -1193,16 +1208,16 @@ PAGES.coar=()=>{const data=[...db.coas],cy=cycles();
 /* demo data: a few submitted methods that are in Sampling (one running with a live exposure clock) */
 (()=>{const per={};let n=0;db.samples.filter(s=>s.stage=="Due"&&!s.sub&&!itemOff(s)&&s.due<=TODAY&&sch(s).st=="Active").forEach(s=>{per[s.sch]=(per[s.sch]||0)+1;if(per[s.sch]<=2){s.sub=1;s.stage="Sampling";s.ar=nextSampleId();s.subOn=D(TODAY);trl(s,"Submitted for sampling",ME,Date.now());
   if(n++%2==0&&!isPC(s)){const pl=defExp(s)*MI,st=Date.now()-Math.min(pl-20*MI,75*MI),lid=PI(s.loc).loc;s.sm={loc:lid+" / "+s.loc.split("/").pop(),mb:"MP-1045",by:ME,ck:null,rem:"",temp:21.2,hum:44,start:st,plan:pl,end:st+pl};s.media="MP-1045";trl(s,"Exposure started – "+s.sm.loc+" · planned "+dur(pl),ME,st);const ds=ensureDS(s),T=dsTpl(s);T.steps.sam.slice(0,3).forEach((r,i)=>{if(r[1]=="ck")ds.rec["sam"+i]="Done"});ds.v=1;ds.log.push({a:"Entries saved during Sampling",u:ME,t:fmt()})}}});
- cycles().forEach(c=>[...new Set(c.rows.map(x=>PI(x.loc).loc))].sort().forEach((lid,i)=>{db.incharge[icKey(c,lid)]=(+c.id.slice(-4)%4==0||(+c.id.slice(-4)==7&&i%2))?APP_USERS[1]:ME}))})();
+ cycles().forEach(c=>[...new Set(c.rows.map(x=>PI(x.loc).loc))].sort().forEach((lid,i)=>{db.incharge[icKey(c,lid)]=(+c.id.slice(-4)%4==0||(+c.id.slice(-4)==7&&i%2))?__SEED_USERS[1]:ME}))})();
 db.samples.forEach(x=>{if(x.stage=="Analysed")x.stage="Validated"});
 /* demo: schedule cycles fully reviewed & approved – multi-location, multi-method; some ready for COA generation, some already generated */
 (()=>{const now=Date.now(),vals={"Finger Dab":4,"Surface Monitoring":"No growth"};
  const approve=(id,no,npLast)=>{const c=cycles().find(z=>z.id==id&&z.no==no);if(!c)return;const live=c.rows.filter(x=>x.stage!="Terminated");
   live.forEach((s,i)=>{s.ar=s.ar||nextSampleId();s.sub=1;
    if(npLast&&i==live.length-1){s.stage="Not Performed";s.reason="Sampling area under maintenance – not accessible during the schedule window";trl(s,"Marked Not Performed – "+s.reason,ME);return}
-   const v=vals[s.m]??(mdef(s).pass?"No growth":[0,2,0,1,3,0,0][i%7]);delete s.oos;delete s.rej;delete s.invReason;s.val=v;s.u=typeof v=="number"?"CFU":"";s.lim=limEval(s,v);s.pf=pfOf(s.lim);s.rdBy=APP_USERS[3];s.logOn=fmt();s.valBy=APP_USERS[1];s.valOn=fmt();s.cAt=s.cAt||now-20*H1;
+   const v=vals[s.m]??(mdef(s).pass?"No growth":[0,2,0,1,3,0,0][i%7]);delete s.oos;delete s.rej;delete s.invReason;s.val=v;s.u=typeof v=="number"?"CFU":"";s.lim=limEval(s,v);s.pf=pfOf(s.lim);s.rdBy=__SEED_USERS[3];s.logOn=fmt();s.valBy=__SEED_USERS[1];s.valOn=fmt();s.cAt=s.cAt||now-20*H1;
    s.sm=Object.assign({},s.sm||{start:s.cAt-5*H1,aend:s.cAt-4*H1,plan:H1,by:ME});s.sm.state=s.sm.state||SSTATES[(i+(PI(s.loc).loc.length))%2];
-   s.by=s.by||ME;s.on=s.on||D(s.due);s.ctime=s.ctime||"10:00";s.stage="Approved";s.appBy=ME;s.appOn=fmt();trl(s,"Result "+v+(s.u?" "+s.u:"")+" – "+s.pf,APP_USERS[3]);trl(s,"Approved – e-signed by "+ME_ID,ME)});
+   s.by=s.by||ME;s.on=s.on||D(s.due);s.ctime=s.ctime||"10:00";s.stage="Approved";s.appBy=ME;s.appOn=fmt();trl(s,"Result "+v+(s.u?" "+s.u:"")+" – "+s.pf,__SEED_USERS[3]);trl(s,"Approved – e-signed by "+ME_ID,ME)});
   return c};
  [["SCH-0002",1],["SCH-0006",1],["SCH-0008",1,1],["SCH-0007",1],["SCH-0011",1]].forEach(a=>approve(...a));
  /* already generated: SCH-0007/1 (2 locations) and SCH-0011/1 (2 locations) */
@@ -1223,11 +1238,11 @@ db.samples.forEach(x=>{if(x.stage=="Analysed")x.stage="Validated"});
   for(let k=0;k<=len;k++){const due=addD(first,fn*k);
    defs.forEach(([pid,m,vals])=>{mkSample(sc,{id:pid,g:gr(pid),m},due,end);const x=db.samples[db.samples.length-1];
     if(k<len){const v=vals[k],cAt=new Date(due+"T10:00:00").getTime();
-     x.ar=nextSampleId();x.sub=1;x.subOn=D(due);x.val=v;x.u=typeof v=="number"?"CFU":"";x.obs="-";x.lim=limEval(x,v);x.pf=pfOf(x.lim);x.rdBy=APP_USERS[3];x.logOn=D(due)+" 14:00";x.valBy=APP_USERS[1];x.valOn=D(due)+" 03:00 PM";
+     x.ar=nextSampleId();x.sub=1;x.subOn=D(due);x.val=v;x.u=typeof v=="number"?"CFU":"";x.obs="-";x.lim=limEval(x,v);x.pf=pfOf(x.lim);x.rdBy=__SEED_USERS[3];x.logOn=D(due)+" 14:00";x.valBy=__SEED_USERS[1];x.valOn=D(due)+" 03:00 PM";
      x.cAt=cAt;x.by=ME;x.on=D(due);x.ctime="10:00";x.sm={loc:PI(pid).loc+" / "+pid.split("/").pop(),mb:"MP-1045",by:ME,start:cAt-5*H,plan:H,end:cAt-4*H,aend:cAt-4*H,state:mm(pid,m).ss||"At Rest",temp:21.2,hum:44};
      x.stage="Approved";x.appBy=ME;x.appOn=D(addD(due,1))+" 10:45 AM"}
     else if(pst=="prog"){x.sub=1;x.stage="Sampling";x.ar=nextSampleId();x.subOn=D(TODAY);trl(x,"Submitted for sampling",ME,Date.now())}})}
-  cycles().filter(c=>c.id==id).forEach(c=>{db.incharge[icKey(c,"")]=ME;[...new Set(c.rows.map(x=>PI(x.loc).loc))].forEach((lid,i)=>db.incharge[icKey(c,lid)]=i%2?APP_USERS[1]:ME);
+  cycles().filter(c=>c.id==id).forEach(c=>{db.incharge[icKey(c,"")]=ME;[...new Set(c.rows.map(x=>PI(x.loc).loc))].forEach((lid,i)=>db.incharge[icKey(c,lid)]=i%2?__SEED_USERS[1]:ME);
    if(c.due<=addD(pdue,-fn*2)&&coaReady(c)){const r=issueCOA(c,coaRowsOf(c));r.genOn=D(addD(c.due,2))+" 11:30 AM"}});
   return sc};
  /* rising trend that crosses the alert limit, plus a one-off spike */
@@ -1244,7 +1259,7 @@ db.samples.forEach(x=>{if(x.stage=="Analysed")x.stage="Validated"});
  mk("Weekly Packaging Hall Trend Monitoring",7,2,4,[["PKG-01/PKG/SPH-01/PT-1","Settle Plate",[12,18,15,25,30,28,40,45,52,48]],["PKG-01/PKG/SPH-01/PT-1","Air Sampling",[45,40,38,35,30,28,25,20,18,15]],["PKG-01/PKG/SPH-01/PT-2","Machine Swab",[8,10,12,15,14,20,22,25,30,35]],["PKG-01/PKG/SPH-01/PT-2","Finger Dab",[5,5,6,8,7,9,12,11,14,15]]]);
 })();
 /* datasheet data must stay available after review and approval: give every approved / COA-issued demo sample its method-specific datasheet record */
-(()=>{const INC=INCUB[0],IH=INC.hrs*H1,U=APP_USERS;
+(()=>{const INC=INCUB[0],IH=INC.hrs*H1,U=__SEED_USERS;
  db.samples.filter(s=>(s.stage=="Approved"||s.stage=="COA Generated")&&s.sm&&!s.ds).forEach(s=>{
   const T=dsTpl(s),ds=ensureDS(s),sm=s.sm,is=sm.aend+10*MI,ie=is+IH,ct=ie+20*MI;
   s.inc=s.inc||{id:INC.id,n:INC.n,shelf:"Shelf B2",temp:INC.temp,hrs:INC.hrs,by:U[3],ck:null,rem:"",start:is,plan:IH,end:ie,aend:ie};
@@ -1607,8 +1622,8 @@ addEventListener("hashchange",()=>{const h=location.hash.slice(1);route=h.replac
    (or Sample Logging) until the user is set as the in-charge. The ONLY exception is the schedule whose ID is "daily-PRD-oral-STR early-"
    (matched ignoring case, spaces and dashes); it stays assigned to the logged-in user. */
 const KEEP_KEY="dailyprdoralstrearly",keepMe=id=>String(id).toLowerCase().replace(/[^a-z0-9]/g,"")==KEEP_KEY;
-const icOthers=()=>APP_USERS.filter(u=>u!==ME);
-const icAssign=force=>{const oth=icOthers();cycles().forEach(c=>{const keep=keepMe(c.id);[...new Set(c.rows.map(x=>PI(x.loc).loc)),""].forEach(lid=>{const k=icKey(c,lid);if(force||!db.incharge[k])db.incharge[k]=keep?ME:oth[(+String(c.id).slice(-4)||String(c.id).length)%oth.length]})})};
+const icOthers=()=>{const src=APP_USERS.length?APP_USERS:__SEED_USERS;return src.filter(u=>u!==ME)};
+const icAssign=force=>{const oth=icOthers();cycles().forEach(c=>{const keep=keepMe(c.id);[...new Set(c.rows.map(x=>PI(x.loc).loc)),""].forEach(lid=>{const k=icKey(c,lid);if(force||!db.incharge[k])db.incharge[k]=keep||!oth.length?ME:oth[(+String(c.id).slice(-4)||String(c.id).length)%oth.length]})})};
 icAssign(true);
 {const _r=render;render=function(){icAssign(false);return _r.apply(this,arguments)}}
 /* keep dates and schedule IDs on one line in list tables */
@@ -1623,6 +1638,14 @@ __api={
   setIndustry:(v)=>{if(IND[v]){ind=v;toast("Industry profile: "+ind);render();}},
   getIndustries:()=>Object.keys(IND),
   toast:(m)=>toast(m),
+  setUiHandlers:(h)=>{__uiHandlers={...__uiHandlers,...(h||{})};},
+  setUsers:(names,currentName,currentId)=>{
+    const clean=[...new Set((Array.isArray(names)?names:[]).map(x=>String(x||"").trim()).filter(Boolean))];
+    if(currentName&&!clean.includes(currentName))clean.unshift(currentName);
+    APP_USERS=clean;
+    if(currentName)ME=String(currentName);
+    if(currentId)ME_ID=String(currentId);
+  },
   syncRoute:(r,n)=>{
     const nr=PAGES[r]?r:"dash";
     if(route!==nr||isNew!==!!n){

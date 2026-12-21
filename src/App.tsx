@@ -4,6 +4,7 @@ import {
   AuthGate,
   ConfirmationModal,
   ErrorBoundary,
+  ESignatureModal,
   UserManagementModal,
 } from './components';
 import { useAuth, useLimsState } from './hooks';
@@ -20,13 +21,31 @@ import {
 } from './pages/Sampling';
 import { firebaseMeta } from './services/firebase';
 import {
+  listUserProfiles,
+  loadActiveInchargeDirectory,
+  loadEmMastersAndSchedules,
   loadSystemIndustryConfig,
+  recordEngineSignatureAndAudit,
+  saveEmMastersAndSchedules,
   saveSystemIndustryConfig,
+  syncActiveInchargeDirectory,
+  writeAuditTrailEntry,
 } from './services/firestoreService';
 import { limsService } from './services/limsService';
 import { canAccessRoute, getRoleLabel, isAdminRole } from './services/rbac';
-import type { EngineRoute } from './types/lims';
+import type { EngineRoute, LimsConfirmRequest } from './types/lims';
 import type { UserProfileDoc } from './types/rbac';
+
+function stripHtmlToText(raw: string): string {
+  if (!raw) return '';
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(raw, 'text/html');
+    return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+  } catch {
+    return raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+}
 
 function renderRoutePage(route: EngineRoute, isNew: boolean): React.ReactElement {
   switch (route) {
@@ -75,8 +94,96 @@ const AuthenticatedWorkspace: React.FC<{
   const snapshot = useLimsState();
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [confirmMessage, setConfirmMessage] = useState<string | null>(null);
+  const [confirmReq, setConfirmReq] = useState<LimsConfirmRequest | null>(null);
   const loadedCfgRef = useRef<string | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+  const routeRef = useRef<EngineRoute>(snapshot.route);
 
+  useEffect(() => {
+    routeRef.current = snapshot.route;
+  }, [snapshot.route]);
+
+  const refreshActiveUsers = useCallback(async () => {
+    try {
+      if (isAdminRole(profile.role, profile.status)) {
+        const profiles = await listUserProfiles();
+        const names = await syncActiveInchargeDirectory(profile, profiles);
+        limsService.setUsers(
+          names.length ? names : [profile.displayName],
+          profile.displayName,
+          profile.email
+        );
+      } else {
+        const names = await loadActiveInchargeDirectory();
+        limsService.setUsers(
+          names.length ? names : [profile.displayName],
+          profile.displayName,
+          profile.email
+        );
+      }
+      limsService.refresh();
+    } catch {
+      limsService.setUsers([profile.displayName], profile.displayName, profile.email);
+    }
+  }, [profile]);
+
+  const scheduleMastersSync = useCallback(() => {
+    if (!['administrator', 'qa'].includes(profile.role) || profile.status !== 'active') {
+      return;
+    }
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      const exported = limsService.exportState();
+      if (!exported) return;
+      saveEmMastersAndSchedules(profile, exported).catch((err) => {
+        console.error('Unable to sync Masters/Schedules to Firestore:', err);
+      });
+    }, 1200);
+  }, [profile]);
+
+  // Connect official Lab Iconics modals & Firestore audit/sync hooks to limsEngine
+  useEffect(() => {
+    limsService.setUiHandlers({
+      onToast: (message) => {
+        setConfirmMessage(stripHtmlToText(message) || message);
+      },
+      onConfirm: (req) => {
+        setConfirmReq(req);
+      },
+      onAudit: (auditType, message) => {
+        const cleanMsg = stripHtmlToText(message) || message;
+        writeAuditTrailEntry(profile, {
+          entityType: auditType || 'EnvironmentalMonitoring',
+          entityId: routeRef.current || 'workspace',
+          action: auditType || 'Event',
+          summary: cleanMsg,
+        }).catch(() => {
+          // Best-effort remote audit log so local workflow never stalls
+        });
+
+        if (auditType === 'Setup' || auditType === 'Schedule') {
+          scheduleMastersSync();
+        }
+      },
+    });
+
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      limsService.setUiHandlers({
+        onToast: null,
+        onConfirm: null,
+        onAudit: null,
+      });
+    };
+  }, [profile, scheduleMastersSync]);
+
+  // Load persisted industry config, real active users, and Masters/Schedules on sign-in
   useEffect(() => {
     if (loadedCfgRef.current === profile.uid) return;
     loadedCfgRef.current = profile.uid;
@@ -91,10 +198,29 @@ const AuthenticatedWorkspace: React.FC<{
         // System configuration not yet created; keep default industry profile
       });
 
+    void refreshActiveUsers();
+
+    loadEmMastersAndSchedules()
+      .then((data) => {
+        if (!active) return;
+        const partial: Record<string, unknown> = {};
+        if (data.grades.length) partial.grades = data.grades;
+        if (data.locs.length) partial.locs = data.locs;
+        if (data.scheds.length) partial.scheds = data.scheds;
+        if (Object.keys(data.incharge).length) partial.incharge = data.incharge;
+        if (Object.keys(partial).length) {
+          limsService.importState(partial);
+          limsService.refresh();
+        }
+      })
+      .catch(() => {
+        // Collections empty or awaiting initial Masters/Schedules save
+      });
+
     return () => {
       active = false;
     };
-  }, [profile.uid]);
+  }, [profile.uid, refreshActiveUsers]);
 
   const handleIndustryChange = useCallback(
     (industry: string) => {
@@ -109,14 +235,14 @@ const AuthenticatedWorkspace: React.FC<{
   );
 
   const handleProfileClick = useCallback(() => {
-    limsService.toast(
+    setConfirmMessage(
       `${profile.displayName} (${profile.email}) · ${getRoleLabel(profile.role)} · ${firebaseMeta.region}`
     );
   }, [profile]);
 
   const handleUsersClick = useCallback(() => {
     if (!isAdminRole(profile.role, profile.status)) {
-      limsService.toast('Administrator permission is required to manage users and roles.');
+      setConfirmMessage('Administrator permission is required to manage users and roles.');
       return;
     }
     setAdminModalOpen(true);
@@ -124,15 +250,36 @@ const AuthenticatedWorkspace: React.FC<{
 
   const handleAuditClick = useCallback(() => {
     if (!['administrator', 'qa', 'approver'].includes(profile.role)) {
-      limsService.toast('Audit trail access is restricted to Administrator, QA, and Approver roles.');
+      setConfirmMessage(
+        'Audit trail access is restricted to Administrator, QA, and Approver roles.'
+      );
       return;
     }
     if (isAdminRole(profile.role, profile.status)) {
       setAdminModalOpen(true);
     } else {
-      limsService.toast('Audit trail is active in Cloud Firestore (/auditTrail).');
+      setConfirmMessage('Audit trail is active in Cloud Firestore.');
     }
   }, [profile]);
+
+  const handleESignConfirm = useCallback(
+    async ({ meaning, comments }: { meaning: string; comments: string }) => {
+      if (!confirmReq) return;
+      const summary = stripHtmlToText(confirmReq.message) || confirmReq.title;
+      await recordEngineSignatureAndAudit(profile, {
+        entityType: 'EnvironmentalMonitoring',
+        entityId: routeRef.current || 'workspace',
+        meaning,
+        reason: comments || undefined,
+        summary,
+      });
+      const callback = confirmReq.onConfirm;
+      setConfirmReq(null);
+      callback(comments);
+      scheduleMastersSync();
+    },
+    [confirmReq, profile, scheduleMastersSync]
+  );
 
   const routeAllowed = canAccessRoute(profile.role, profile.status, snapshot.route);
 
@@ -177,12 +324,27 @@ const AuthenticatedWorkspace: React.FC<{
       {adminModalOpen && (
         <UserManagementModal
           actor={profile}
-          onClose={() => setAdminModalOpen(false)}
+          onClose={() => {
+            setAdminModalOpen(false);
+            void refreshActiveUsers();
+          }}
           onToast={(m) => setConfirmMessage(m)}
         />
       )}
 
-      {confirmMessage && (
+      {confirmReq && (
+        <ESignatureModal
+          actor={profile}
+          title={confirmReq.title || 'Electronic Signature'}
+          entitySummary={stripHtmlToText(confirmReq.message) || 'Controlled workflow action'}
+          defaultMeaning="Authorized Environmental Monitoring action"
+          requireReason={confirmReq.requireRemark}
+          onConfirm={handleESignConfirm}
+          onCancel={() => setConfirmReq(null)}
+        />
+      )}
+
+      {confirmMessage && !confirmReq && (
         <ConfirmationModal
           message={confirmMessage}
           onClose={() => setConfirmMessage(null)}

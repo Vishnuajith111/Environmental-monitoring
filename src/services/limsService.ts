@@ -1,4 +1,4 @@
-import type { EngineRoute, LimsCounts, LimsSnapshot } from '../types/lims';
+import type { EngineRoute, LimsCounts, LimsSnapshot, LimsUiHandlers } from '../types/lims';
 import { getLimsEngine, initLimsEngine, mountLimsPage, subscribeLims } from './limsEngine.js';
 
 export const limsService = {
@@ -21,6 +21,12 @@ export const limsService = {
   getIndustries: (): string[] => getLimsEngine()?.getIndustries() ?? [],
   toast: (message: string) => {
     getLimsEngine()?.toast(message);
+  },
+  setUiHandlers: (handlers: LimsUiHandlers) => {
+    getLimsEngine()?.setUiHandlers(handlers);
+  },
+  setUsers: (names: string[], currentName?: string, currentId?: string) => {
+    getLimsEngine()?.setUsers(names, currentName, currentId);
   },
   getCounts: (): LimsCounts | null => getLimsEngine()?.getCounts() ?? null,
   exportState: () => getLimsEngine()?.exportState() ?? null,
