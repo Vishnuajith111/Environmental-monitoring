@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -611,5 +612,150 @@ export async function recordEngineSignatureAndAudit(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, sigPath);
+  }
+}
+
+/* ---------- Admin Data Management: List & Controlled Delete ---------- */
+
+export type EmCollectionName = 'emGrades' | 'emLocations' | 'emSchedules';
+
+export interface EmAdminRecordSummary {
+  collection: EmCollectionName;
+  docId: string;
+  recordId: string;
+  label: string;
+  status: string;
+}
+
+export async function listEmRecordsForAdmin(): Promise<EmAdminRecordSummary[]> {
+  const rows: EmAdminRecordSummary[] = [];
+  try {
+    const [gradeSnap, locSnap, schedSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'emGrades'),
+          where('status', 'in', [...VALID_MASTER_STATUSES]),
+          limit(200)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'emLocations'),
+          where('status', 'in', [...VALID_MASTER_STATUSES]),
+          limit(300)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'emSchedules'),
+          where('status', 'in', [...VALID_SCHED_STATUSES]),
+          limit(300)
+        )
+      ),
+    ]);
+
+    gradeSnap.docs.forEach((d) => {
+      const data = d.data();
+      let label = String(data.recordId || d.id);
+      if (typeof data.payloadJson === 'string') {
+        try {
+          const parsed = JSON.parse(data.payloadJson) as Record<string, unknown>;
+          label = String(parsed.n || parsed.id || label);
+        } catch {
+          // keep fallback label
+        }
+      }
+      rows.push({
+        collection: 'emGrades',
+        docId: d.id,
+        recordId: String(data.recordId || d.id),
+        label,
+        status: String(data.status || 'Active'),
+      });
+    });
+
+    locSnap.docs.forEach((d) => {
+      const data = d.data();
+      let label = String(data.recordId || d.id);
+      if (typeof data.payloadJson === 'string') {
+        try {
+          const parsed = JSON.parse(data.payloadJson) as Record<string, unknown>;
+          const room = typeof parsed.r === 'string' ? parsed.r : '';
+          label = room ? `${String(parsed.id || label)} — ${room}` : String(parsed.id || label);
+        } catch {
+          // keep fallback label
+        }
+      }
+      rows.push({
+        collection: 'emLocations',
+        docId: d.id,
+        recordId: String(data.recordId || d.id),
+        label,
+        status: String(data.status || 'Active'),
+      });
+    });
+
+    schedSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (data.recordId === INCHARGE_MAP_RECORD_ID) return;
+      let label = String(data.recordId || d.id);
+      if (typeof data.payloadJson === 'string') {
+        try {
+          const parsed = JSON.parse(data.payloadJson) as Record<string, unknown>;
+          const name = typeof parsed.name === 'string' ? parsed.name : '';
+          label = name ? `${String(parsed.id || label)} — ${name}` : String(parsed.id || label);
+        } catch {
+          // keep fallback label
+        }
+      }
+      rows.push({
+        collection: 'emSchedules',
+        docId: d.id,
+        recordId: String(data.recordId || d.id),
+        label,
+        status: String(data.status || 'Active'),
+      });
+    });
+
+    return rows;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'emGrades|emLocations|emSchedules');
+  }
+}
+
+export async function deleteEmRecord(
+  actor: UserProfileDoc,
+  target: EmAdminRecordSummary,
+  params: { meaning: string; reason: string }
+): Promise<void> {
+  if (actor.role !== 'administrator' || actor.status !== 'active') {
+    throw new Error('Administrator permission is required to remove records.');
+  }
+  const path = `${target.collection}/${target.docId}`;
+  try {
+    await deleteDoc(doc(db, target.collection, target.docId));
+    emSyncCache.delete(path);
+
+    await addDoc(collection(db, 'electronicSignatures'), {
+      entityType: target.collection,
+      entityId: clampStr(target.docId, 128),
+      signerUid: actor.uid,
+      signerEmail: clampStr(actor.email, 254),
+      signerRole: clampStr(actor.role, 40),
+      meaning: clampStr(params.meaning, 200, 'Authorized record removal'),
+      signedDate: serverTimestamp(),
+      createdBy: actor.uid,
+      createdDate: serverTimestamp(),
+    });
+
+    await writeAuditTrailEntry(actor, {
+      entityType: target.collection,
+      entityId: clampStr(target.recordId, 128),
+      action: 'DeleteRecord',
+      summary: `Removed ${target.collection} record "${target.label}" (${target.recordId})`,
+      reason: clampStr(params.reason, 500, 'Removed by administrator'),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

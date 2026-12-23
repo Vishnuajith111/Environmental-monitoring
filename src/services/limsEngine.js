@@ -1693,6 +1693,13 @@ __api={
       db.coaCfg={...(db.coaCfg||{}),...partial.coaCfg};
     }
     render();
+  },
+  removeRecord:(col,recordId)=>{
+    if(!recordId)return;
+    if(col==="emGrades")db.grades=db.grades.filter(g=>g.id!==recordId);
+    else if(col==="emLocations")db.locs=db.locs.filter(l=>l.id!==recordId);
+    else if(col==="emSchedules")db.scheds=db.scheds.filter(s=>s.id!==recordId);
+    render();
   }
 };
 __attachObserver();

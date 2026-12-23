@@ -33,4 +33,10 @@ export const limsService = {
   importState: (partial: Record<string, unknown>) => {
     getLimsEngine()?.importState(partial);
   },
+  removeRecord: (
+    collection: 'emGrades' | 'emLocations' | 'emSchedules',
+    recordId: string
+  ) => {
+    getLimsEngine()?.removeRecord(collection, recordId);
+  },
 };

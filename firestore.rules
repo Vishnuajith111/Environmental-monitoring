@@ -670,7 +670,7 @@ service cloud.firestore {
         && isValidEmSyncDoc(incoming(), gradeDocId, ['Active', 'Inactive', 'Pending Approval', 'Reverted', 'Approved', 'Rejected', 'Draft'])
         && incoming().recordId == existing().recordId
         && hasAuditFieldsUpdate(incoming());
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /emLocations/{locDocId} {
@@ -684,7 +684,7 @@ service cloud.firestore {
         && isValidEmSyncDoc(incoming(), locDocId, ['Active', 'Inactive', 'Pending Approval', 'Reverted', 'Approved', 'Rejected', 'Draft'])
         && incoming().recordId == existing().recordId
         && hasAuditFieldsUpdate(incoming());
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /emSchedules/{schedDocId} {
@@ -698,7 +698,7 @@ service cloud.firestore {
         && isValidEmSyncDoc(incoming(), schedDocId, ['Active', 'On Hold', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'])
         && incoming().recordId == existing().recordId
         && hasAuditFieldsUpdate(incoming());
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
   }
 }

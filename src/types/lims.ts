@@ -85,6 +85,10 @@ export interface LimsEngineApi {
   getCounts: () => LimsCounts;
   exportState: () => Record<string, unknown>;
   importState: (partial: Record<string, unknown>) => void;
+  removeRecord: (
+    collection: 'emGrades' | 'emLocations' | 'emSchedules',
+    recordId: string
+  ) => void;
 }
 
 export interface HeaderAction {
