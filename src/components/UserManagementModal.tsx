@@ -8,6 +8,11 @@ import {
   type EmAdminRecordSummary,
   type EmCollectionName,
 } from '../services/firestoreService';
+import {
+  extractUsername,
+  isGmailEmail,
+  isUsernameAccountEmail,
+} from '../services/authIdentity';
 import { limsService } from '../services/limsService';
 import {
   ALL_ACCOUNT_STATUSES,
@@ -98,6 +103,10 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   const handleSave = async (target: UserProfileDoc) => {
     const draft = drafts[target.uid];
     if (!draft) return;
+    if (draft.role === 'administrator' && !isGmailEmail(target.email)) {
+      onToast('Only verified Gmail accounts can be assigned the Administrator role.');
+      return;
+    }
     setSavingUid(target.uid);
     try {
       await updateUserRoleAndStatus(actor, target, {
@@ -120,7 +129,10 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
             : u
         )
       );
-      onToast(`Updated ${target.email} (${getRoleLabel(draft.role)}, ${draft.status})`);
+      const label = isUsernameAccountEmail(target.email)
+        ? extractUsername(target.email)
+        : target.email;
+      onToast(`Updated ${label} (${getRoleLabel(draft.role)}, ${draft.status})`);
     } catch (err) {
       onToast('Update failed: ' + (err instanceof Error ? err.message : String(err)));
     } finally {
@@ -199,17 +211,30 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                   </thead>
                   <tbody>
                     {users.map((u) => {
+                      const canBeAdmin = isGmailEmail(u.email);
+                      const usernameOnly = isUsernameAccountEmail(u.email);
+                      const roleOptions = canBeAdmin
+                        ? ALL_ACTIVE_ROLES
+                        : ALL_ACTIVE_ROLES.filter((r) => r !== 'administrator');
                       const draft = drafts[u.uid] || {
                         role: u.role === 'pending' ? 'sampling_personnel' : u.role,
                         status: u.status,
                         department: u.department || '',
                         employeeId: u.employeeId || '',
                       };
+                      const safeRole =
+                        !canBeAdmin && draft.role === 'administrator'
+                          ? 'sampling_personnel'
+                          : draft.role;
                       return (
                         <tr key={u.uid}>
                           <td>
                             <b>{u.displayName}</b>
-                            <div className="sm2">{u.email}</div>
+                            <div className="sm2">
+                              {usernameOnly
+                                ? `Username: ${extractUsername(u.email)} (Standard user only)`
+                                : u.email}
+                            </div>
                           </td>
                           <td>
                             <input
@@ -240,7 +265,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                           <td>
                             <select
                               className="i"
-                              value={draft.role}
+                              value={safeRole}
                               onChange={(e) =>
                                 setDrafts((prev) => ({
                                   ...prev,
@@ -248,7 +273,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                                 }))
                               }
                             >
-                              {ALL_ACTIVE_ROLES.map((r) => (
+                              {roleOptions.map((r) => (
                                 <option key={r} value={r}>
                                   {getRoleLabel(r)}
                                 </option>

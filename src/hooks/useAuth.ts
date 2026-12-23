@@ -13,6 +13,13 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider, testConnection } from '../services/firebase';
 import {
+  extractUsername,
+  isGmailEmail,
+  isUsernameAccountEmail,
+  isValidUsername,
+  toAuthEmail,
+} from '../services/authIdentity';
+import {
   checkBootstrapAdminMarker,
   ensureUserProfileDoc,
   writeAuditTrailEntry,
@@ -22,10 +29,10 @@ import type { UserProfileDoc } from '../types/rbac';
 function mapAuthError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password') || raw.includes('auth/user-not-found')) {
-    return 'Invalid email or password.';
+    return 'Invalid username/email or password.';
   }
   if (raw.includes('auth/email-already-in-use')) {
-    return 'An account with this email already exists.';
+    return 'That username or email is already registered.';
   }
   if (raw.includes('auth/weak-password')) {
     return 'Password must be at least 6 characters long.';
@@ -53,9 +60,11 @@ export function useAuth() {
 
   const loadProfileForUser = useCallback(async (nextUser: User) => {
     await testConnection();
+    const eligibleForBootstrap =
+      nextUser.emailVerified && isGmailEmail(nextUser.email);
     const [loadedProfile, bootstrapMarker] = await Promise.all([
       ensureUserProfileDoc(nextUser),
-      nextUser.emailVerified ? checkBootstrapAdminMarker(nextUser.uid) : Promise.resolve(false),
+      eligibleForBootstrap ? checkBootstrapAdminMarker(nextUser.uid) : Promise.resolve(false),
     ]);
     setProfile(loadedProfile);
     setIsBootstrapAdmin(bootstrapMarker);
@@ -84,12 +93,18 @@ export function useAuth() {
     return unsubscribe;
   }, [loadProfileForUser]);
 
-  const signInWithEmail = useCallback(async (email: string, password: string) => {
+  const signInWithEmail = useCallback(async (identifier: string, password: string) => {
     setBusy(true);
     setAuthError(null);
     setAuthNotice(null);
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      const trimmed = identifier.trim();
+      if (!trimmed.includes('@') && !isValidUsername(trimmed)) {
+        setAuthError('Enter a valid username (3–32 characters: letters, numbers, dot, dash, underscore) or email address.');
+        return;
+      }
+      const authEmail = toAuthEmail(trimmed);
+      await signInWithEmailAndPassword(auth, authEmail, password);
     } catch (err) {
       const msg = mapAuthError(err);
       if (msg) setAuthError(msg);
@@ -99,19 +114,35 @@ export function useAuth() {
   }, []);
 
   const registerWithEmail = useCallback(
-    async (displayName: string, email: string, password: string) => {
+    async (displayName: string, identifier: string, password: string) => {
       setBusy(true);
       setAuthError(null);
       setAuthNotice(null);
       try {
-        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const trimmed = identifier.trim();
+        const usernameOnly = !trimmed.includes('@');
+        if (usernameOnly && !isValidUsername(trimmed)) {
+          setAuthError('Username must be 3–32 characters using letters, numbers, ".", "-", or "_".');
+          return;
+        }
+        const authEmail = toAuthEmail(trimmed);
+        const cred = await createUserWithEmailAndPassword(auth, authEmail, password);
         if (displayName.trim()) {
           await updateProfile(cred.user, { displayName: displayName.trim().slice(0, 120) });
         }
-        await sendEmailVerification(cred.user);
-        setAuthNotice(
-          'Account created. A verification link was sent to your email address. An Administrator must also activate your role.'
-        );
+        const updatedProfile = await ensureUserProfileDoc(cred.user);
+        setProfile(updatedProfile);
+
+        if (usernameOnly) {
+          setAuthNotice(
+            `Account created for username "${extractUsername(authEmail)}". An Administrator (Gmail) must approve and assign your role before you can enter.`
+          );
+        } else {
+          await sendEmailVerification(cred.user);
+          setAuthNotice(
+            'Account created. A verification link was sent to your email address. An Administrator must also activate your role.'
+          );
+        }
       } catch (err) {
         const msg = mapAuthError(err);
         if (msg) setAuthError(msg);
@@ -122,12 +153,19 @@ export function useAuth() {
     []
   );
 
-  const resetPassword = useCallback(async (email: string) => {
+  const resetPassword = useCallback(async (identifier: string) => {
     setBusy(true);
     setAuthError(null);
     setAuthNotice(null);
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      const trimmed = identifier.trim();
+      if (!trimmed.includes('@') || isUsernameAccountEmail(trimmed)) {
+        setAuthNotice(
+          'Username-only accounts do not have a registered email for self-service password reset. Please contact a Gmail Administrator for assistance.'
+        );
+        return;
+      }
+      await sendPasswordResetEmail(auth, trimmed);
       setAuthNotice('Password reset instructions have been sent to your email.');
     } catch (err) {
       const msg = mapAuthError(err);
@@ -183,7 +221,11 @@ export function useAuth() {
   }, []);
 
   const signOutUser = useCallback(async () => {
-    if (profile && profile.status === 'active' && auth.currentUser?.emailVerified) {
+    const canLogSignOut =
+      profile &&
+      profile.status === 'active' &&
+      (isUsernameAccountEmail(auth.currentUser?.email) || auth.currentUser?.emailVerified);
+    if (canLogSignOut) {
       try {
         await writeAuditTrailEntry(profile, {
           entityType: 'userProfiles',

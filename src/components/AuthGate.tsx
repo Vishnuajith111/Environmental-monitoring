@@ -25,19 +25,29 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
-    if (!email.trim()) {
-      setLocalError('Please enter your email address.');
+    const trimmed = identifier.trim();
+    if (!trimmed) {
+      setLocalError(
+        mode === 'reset'
+          ? 'Please enter your email address or username.'
+          : 'Please enter your username or email address.'
+      );
       return;
     }
     if (mode === 'reset') {
-      onResetPassword(email);
+      onResetPassword(trimmed);
+      return;
+    }
+    if (!trimmed.includes('@') && !/^[a-zA-Z0-9._-]{3,32}$/.test(trimmed)) {
+      setLocalError('Username must be 3–32 characters using letters, numbers, ".", "-", or "_".');
       return;
     }
     if (password.length < 6) {
@@ -49,14 +59,19 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         setLocalError('Please enter your full name.');
         return;
       }
-      onRegisterEmail(displayName, email, password);
+      if (password !== confirmPassword) {
+        setLocalError('Password and Confirm Password do not match.');
+        return;
+      }
+      onRegisterEmail(displayName, trimmed, password);
       return;
     }
-    onSignInEmail(email, password);
+    onSignInEmail(trimmed, password);
   };
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
+    setConfirmPassword('');
     setLocalError(null);
   };
 
@@ -113,7 +128,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           )}
 
           <div className="em-field">
-            <label htmlFor="em-email">User Name / Email</label>
+            <label htmlFor="em-email">
+              {mode === 'register' ? 'User Name (or Email)' : 'User Name / Email'}
+            </label>
             <div className="em-input-wrap">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5Z" />
@@ -121,11 +138,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <input
                 id="em-email"
                 className="em-input"
-                type="email"
-                autoComplete="email"
-                placeholder="name@company.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                type="text"
+                autoComplete="username"
+                placeholder={mode === 'register' ? 'e.g. rahul.k (no email needed)' : 'Username or name@gmail.com'}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
               />
             </div>
           </div>
@@ -151,6 +168,27 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
           )}
 
+          {mode === 'register' && (
+            <div className="em-field">
+              <label htmlFor="em-confirm-password">Confirm Password</label>
+              <div className="em-input-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+                  <circle cx="8" cy="12" r="4" />
+                  <path d="M12 12h9M17 12v3M20 12v2.5" strokeLinecap="round" />
+                </svg>
+                <input
+                  id="em-confirm-password"
+                  className="em-input"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="Re-enter password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="em-submit-row">
             <button type="submit" className="em-btn-primary" disabled={loading}>
               {loading
@@ -159,7 +197,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   ? 'Sign in'
                   : mode === 'register'
                     ? 'Create Account'
-                    : 'Send Reset Link'}
+                    : 'Request Reset'}
             </button>
           </div>
         </form>
@@ -224,15 +262,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                 />
               </svg>
-              <span>Continue with Google</span>
+              <span>Continue with Google (Admin / Gmail)</span>
             </button>
           </>
         )}
 
         {mode === 'register' && (
           <p className="em-reg-note">
-            New accounts start with <strong>Pending</strong> status. An Administrator must verify
-            and assign your role before accessing the application.
+            New accounts start as <strong>Pending</strong> until approved by a Gmail Administrator.
+            Username-only accounts can hold standard roles only (Administrator access requires a
+            verified Gmail account).
           </p>
         )}
       </div>

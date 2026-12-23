@@ -12,8 +12,23 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isUsernameAccount(email) {
+      return email is string && email.matches('.*@users\\.labiconics\\.local$');
+    }
+
+    function isGmailAccount(email) {
+      return email is string && email.matches('.*@gmail\\.com$');
+    }
+
+    function isRealVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true
+        && !isUsernameAccount(request.auth.token.email);
+    }
+
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isRealVerifiedEmail();
     }
 
     function isValidId(id) {
@@ -49,11 +64,20 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isRealVerifiedEmail()
+        && isGmailAccount(request.auth.token.email)
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isActiveUser() {
-      return isVerified() && hasProfile() && myProfile().status == 'active';
+      return isSignedIn()
+        && request.auth.token.email is string
+        && hasProfile()
+        && myProfile().status == 'active'
+        && (
+          (isUsernameAccount(request.auth.token.email) && myProfile().role != 'administrator')
+          || (!isUsernameAccount(request.auth.token.email) && request.auth.token.email_verified == true)
+        );
     }
 
     function hasRole(roles) {
@@ -61,7 +85,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isBootstrapAdmin() || hasRole(['administrator']);
+      return isBootstrapAdmin()
+        || (isRealVerifiedEmail()
+          && isGmailAccount(request.auth.token.email)
+          && hasProfile()
+          && myProfile().status == 'active'
+          && myProfile().role == 'administrator');
     }
 
     function hasAuditFieldsCreate(data) {
@@ -230,6 +259,7 @@ service cloud.firestore {
             && incoming().status == existing().status
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'modifiedBy', 'modifiedDate'])) ||
           (isAdmin()
+            && (incoming().role != 'administrator' || isGmailAccount(existing().email))
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'employeeId', 'department', 'role', 'status', 'modifiedBy', 'modifiedDate']))
         );
 

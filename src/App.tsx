@@ -31,6 +31,10 @@ import {
   syncActiveInchargeDirectory,
   writeAuditTrailEntry,
 } from './services/firestoreService';
+import {
+  formatAccountLabel,
+  isUsernameAccountEmail,
+} from './services/authIdentity';
 import { limsService } from './services/limsService';
 import { canAccessRoute, getRoleLabel, isAdminRole } from './services/rbac';
 import type { EngineRoute, LimsConfirmRequest } from './types/lims';
@@ -236,7 +240,7 @@ const AuthenticatedWorkspace: React.FC<{
 
   const handleProfileClick = useCallback(() => {
     setConfirmMessage(
-      `${profile.displayName} (${profile.email}) · ${getRoleLabel(profile.role)} · ${firebaseMeta.region}`
+      `${profile.displayName} (${formatAccountLabel(profile.email)}) · ${getRoleLabel(profile.role)} · ${firebaseMeta.region}`
     );
   }, [profile]);
 
@@ -387,8 +391,13 @@ export const App: React.FC = () => {
     );
   }
 
-  const isVerified = user.emailVerified;
-  const isActive = profile && profile.status === 'active' && profile.role !== 'pending';
+  const usernameOnly = isUsernameAccountEmail(user.email);
+  const isVerified = usernameOnly ? true : user.emailVerified;
+  const isActive =
+    profile &&
+    profile.status === 'active' &&
+    profile.role !== 'pending' &&
+    (!usernameOnly || profile.role !== 'administrator');
 
   if (!isVerified || !isActive) {
     return (
@@ -396,7 +405,7 @@ export const App: React.FC = () => {
         <AccessPendingView
           uid={user.uid}
           email={user.email || ''}
-          emailVerified={isVerified}
+          emailVerified={user.emailVerified}
           profile={profile}
           busy={busy}
           notice={authNotice}

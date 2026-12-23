@@ -1,4 +1,9 @@
 import React from 'react';
+import {
+  extractUsername,
+  isGmailEmail,
+  isUsernameAccountEmail,
+} from '../services/authIdentity';
 import { getRoleLabel } from '../services/rbac';
 import type { UserProfileDoc } from '../types/rbac';
 
@@ -29,6 +34,9 @@ export const AccessPendingView: React.FC<AccessPendingViewProps> = ({
 }) => {
   const status = profile?.status ?? 'pending';
   const roleLabel = getRoleLabel(profile?.role);
+  const usernameOnly = isUsernameAccountEmail(email);
+  const needsVerification = !usernameOnly && !emailVerified;
+  const gmailEligibleAdmin = !usernameOnly && emailVerified && isGmailEmail(email);
 
   return (
     <div
@@ -51,24 +59,32 @@ export const AccessPendingView: React.FC<AccessPendingViewProps> = ({
         }}
       >
         <h2 style={{ margin: '0 0 8px', color: '#124f6d' }}>
-          {!emailVerified
+          {needsVerification
             ? 'Email Verification Required'
             : status === 'suspended'
               ? 'Account Suspended'
               : status === 'inactive'
                 ? 'Account Inactive'
-                : 'Account Pending Role Assignment'}
+                : 'Account Pending Administrator Approval'}
         </h2>
         <p style={{ margin: '0 0 14px', color: '#445', lineHeight: 1.5, fontSize: 13.5 }}>
-          {!emailVerified
+          {needsVerification
             ? 'Please verify your email address before accessing Environmental Monitoring records.'
-            : 'Your account has been registered securely with no privileged access. An Administrator must activate your account and assign a role (Administrator, QA, QC Microbiology, Sampling Personnel, Reviewer, or Approver).'}
+            : usernameOnly
+              ? 'Your username account has been registered with no privileged access. A Gmail Administrator must approve your account and assign a standard role (QA, QC Microbiology, Sampling Personnel, Reviewer, or Approver) before you can sign in.'
+              : 'Your account has been registered securely with no privileged access. An Administrator must activate your account and assign a role (Administrator, QA, QC Microbiology, Sampling Personnel, Reviewer, or Approver).'}
         </p>
 
         <div className="kv" style={{ background: '#f6f8fa', padding: 12, borderRadius: 3, marginBottom: 14 }}>
-          <div className="kvi"><b>Email</b><span>{email}</span></div>
+          <div className="kvi">
+            <b>{usernameOnly ? 'Username' : 'Email'}</b>
+            <span>{usernameOnly ? extractUsername(email) : email}</span>
+          </div>
           <div className="kvi"><b>User UID</b><span style={{ fontFamily: 'monospace', fontSize: 12 }}>{uid}</span></div>
-          <div className="kvi"><b>Email Verified</b><span>{emailVerified ? 'Yes' : 'No'}</span></div>
+          {!usernameOnly && (
+            <div className="kvi"><b>Email Verified</b><span>{emailVerified ? 'Yes' : 'No'}</span></div>
+          )}
+          <div className="kvi"><b>Account Type</b><span>{usernameOnly ? 'Username-only (Standard Roles)' : isGmailEmail(email) ? 'Gmail (Admin Eligible)' : 'Standard Email'}</span></div>
           <div className="kvi"><b>Role</b><span>{roleLabel}</span></div>
           <div className="kvi"><b>Status</b><span style={{ textTransform: 'capitalize' }}>{status}</span></div>
         </div>
@@ -85,7 +101,7 @@ export const AccessPendingView: React.FC<AccessPendingViewProps> = ({
         )}
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {!emailVerified && (
+          {needsVerification && (
             <button type="button" className="btn" disabled={busy} onClick={onResendVerification}>
               Resend Verification Email
             </button>
@@ -98,7 +114,7 @@ export const AccessPendingView: React.FC<AccessPendingViewProps> = ({
           </button>
         </div>
 
-        {emailVerified && status === 'pending' && (
+        {gmailEligibleAdmin && status === 'pending' && (
           <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid #e9ecf0', fontSize: 12, color: '#68737f', lineHeight: 1.5 }}>
             <b>First-time Administrator setup:</b> In Firebase Console → Cloud Firestore, create an
             empty document at <code>admins/{uid}</code> (or update{' '}
