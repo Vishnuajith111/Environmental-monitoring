@@ -359,6 +359,7 @@ const VALID_MASTER_STATUSES = [
 const VALID_SCHED_STATUSES = [
   'Active',
   'On Hold',
+  'Disabled',
   'Terminated',
   'Inactive',
   'Pending Approval',

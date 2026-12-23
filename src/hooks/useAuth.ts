@@ -46,6 +46,15 @@ function mapAuthError(err: unknown): string {
   if (raw.includes('popup-closed-by-user')) {
     return '';
   }
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('the client is offline') ||
+    lower.includes('could not reach cloud firestore') ||
+    lower.includes('code=unavailable') ||
+    lower.includes('network-request-failed')
+  ) {
+    return 'Unable to reach the server right now. Check your internet connection and click Refresh Status to retry.';
+  }
   return raw;
 }
 

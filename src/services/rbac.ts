@@ -234,6 +234,7 @@ export const ROUTE_REQUIRED_MODULE: Record<EngineRoute, ModuleKey> = {
   sched: 'schedules',
   sip: 'schedules',
   sini: 'schedules',
+  snp: 'schedules',
   scal: 'schedules',
   samp: 'sampling',
   anl: 'results',

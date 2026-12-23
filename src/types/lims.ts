@@ -5,6 +5,7 @@ export type LimsRoute =
   | 'sched'
   | 'sip'
   | 'sini'
+  | 'snp'
   | 'scal'
   | 'samp'
   | 'inc'

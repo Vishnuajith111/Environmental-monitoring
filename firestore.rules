@@ -720,12 +720,12 @@ service cloud.firestore {
     match /emSchedules/{schedDocId} {
       allow get: if isValidId(schedDocId) && isActiveUser();
       allow list: if isActiveUser()
-        && existing().status in ['Active', 'On Hold', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'];
+        && existing().status in ['Active', 'On Hold', 'Disabled', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'];
       allow create: if (isAdmin() || hasRole(['qa'])) && isValidId(schedDocId)
-        && isValidEmSyncDoc(incoming(), schedDocId, ['Active', 'On Hold', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'])
+        && isValidEmSyncDoc(incoming(), schedDocId, ['Active', 'On Hold', 'Disabled', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'])
         && hasAuditFieldsCreate(incoming());
       allow update: if (isAdmin() || hasRole(['qa'])) && isValidId(schedDocId)
-        && isValidEmSyncDoc(incoming(), schedDocId, ['Active', 'On Hold', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'])
+        && isValidEmSyncDoc(incoming(), schedDocId, ['Active', 'On Hold', 'Disabled', 'Terminated', 'Inactive', 'Pending Approval', 'Approved', 'Rejected', 'Draft'])
         && incoming().recordId == existing().recordId
         && hasAuditFieldsUpdate(incoming());
       allow delete: if isAdmin();

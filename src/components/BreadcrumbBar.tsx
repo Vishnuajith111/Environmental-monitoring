@@ -24,32 +24,20 @@ export const BreadcrumbBar: React.FC<BreadcrumbBarProps> = ({
           <span key={`${crumb}-${idx}`}>{crumb}</span>
         ))}
       </div>
-      <span className="indw">
-        Industry
-        <select
-          id="ind"
-          value={industry}
-          onChange={(e) => onIndustryChange(e.target.value)}
-        >
-          {industries.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </select>
-        {onSyncCloud && (
+      {onSyncCloud && (
+        <span className="indw">
           <button
             type="button"
             className="btn o sm"
             disabled={syncing}
             onClick={onSyncCloud}
             title="Save current workspace records to Cloud Firestore"
-            style={{ marginLeft: 8, height: 28, whiteSpace: 'nowrap' }}
+            style={{ height: 28, whiteSpace: 'nowrap' }}
           >
             {syncing ? 'Saving…' : 'Save to Cloud'}
           </button>
-        )}
-      </span>
+        </span>
+      )}
     </div>
   );
 };

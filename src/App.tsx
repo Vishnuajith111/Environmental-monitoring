@@ -23,6 +23,7 @@ import {
   ScheduleCalendarPage,
   ScheduleInProcessPage,
   SchedulesInitiatedPage,
+  SchedulesNotPerformedPage,
 } from './pages/Sampling';
 import { firebaseMeta } from './services/firebase';
 import {
@@ -72,6 +73,8 @@ function renderRoutePage(route: EngineRoute, isNew: boolean): React.ReactElement
       return <ScheduleInProcessPage />;
     case 'sini':
       return <SchedulesInitiatedPage />;
+    case 'snp':
+      return <SchedulesNotPerformedPage />;
     case 'scal':
       return <ScheduleCalendarPage />;
     case 'samp':
