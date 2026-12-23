@@ -59,7 +59,7 @@ export function useAuth() {
   const [busy, setBusy] = useState(false);
 
   const loadProfileForUser = useCallback(async (nextUser: User) => {
-    await testConnection();
+    void testConnection();
     const eligibleForBootstrap =
       nextUser.emailVerified && isGmailEmail(nextUser.email);
     const [loadedProfile, bootstrapMarker] = await Promise.all([

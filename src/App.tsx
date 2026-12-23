@@ -1,12 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessPendingView,
   AuthGate,
   ConfirmationModal,
   ErrorBoundary,
   ESignatureModal,
-  UserManagementModal,
 } from './components';
+
+const UserManagementModal = lazy(() =>
+  import('./components/UserManagementModal').then((m) => ({
+    default: m.UserManagementModal,
+  }))
+);
 import { useAuth, useLimsState } from './hooks';
 import { MainLayout } from './layouts/MainLayout';
 import { DashboardPage } from './pages/Dashboard';
@@ -187,44 +192,52 @@ const AuthenticatedWorkspace: React.FC<{
     };
   }, [profile, scheduleMastersSync]);
 
-  // Load persisted industry config, real active users, and Masters/Schedules on sign-in
+  // Load persisted industry config, real active users, and Masters/Schedules in ONE parallel pass
   useEffect(() => {
     if (loadedCfgRef.current === profile.uid) return;
     loadedCfgRef.current = profile.uid;
     let active = true;
 
-    loadSystemIndustryConfig()
-      .then((industry) => {
-        if (!active || !industry) return;
-        limsService.importState({ industry });
-      })
-      .catch(() => {
-        // System configuration not yet created; keep default industry profile
-      });
+    const usersPromise = isAdminRole(profile.role, profile.status)
+      ? listUserProfiles().then((profiles) => syncActiveInchargeDirectory(profile, profiles))
+      : loadActiveInchargeDirectory();
 
-    void refreshActiveUsers();
+    Promise.allSettled([
+      loadSystemIndustryConfig(),
+      usersPromise,
+      loadEmMastersAndSchedules(),
+    ]).then(([indRes, usersRes, emRes]) => {
+      if (!active) return;
 
-    loadEmMastersAndSchedules()
-      .then((data) => {
-        if (!active) return;
-        const partial: Record<string, unknown> = {};
+      const names =
+        usersRes.status === 'fulfilled' && usersRes.value.length
+          ? usersRes.value
+          : [profile.displayName];
+      limsService.setUsers(names, profile.displayName, profile.email);
+
+      const partial: Record<string, unknown> = {};
+      if (indRes.status === 'fulfilled' && indRes.value) {
+        partial.industry = indRes.value;
+      }
+      if (emRes.status === 'fulfilled' && emRes.value) {
+        const data = emRes.value;
         if (data.grades.length) partial.grades = data.grades;
         if (data.locs.length) partial.locs = data.locs;
         if (data.scheds.length) partial.scheds = data.scheds;
         if (Object.keys(data.incharge).length) partial.incharge = data.incharge;
-        if (Object.keys(partial).length) {
-          limsService.importState(partial);
-          limsService.refresh();
-        }
-      })
-      .catch(() => {
-        // Collections empty or awaiting initial Masters/Schedules save
-      });
+      }
+
+      if (Object.keys(partial).length) {
+        limsService.importState(partial); // calls render() once
+      } else {
+        limsService.refresh();
+      }
+    });
 
     return () => {
       active = false;
     };
-  }, [profile.uid, refreshActiveUsers]);
+  }, [profile]);
 
   const handleIndustryChange = useCallback(
     (industry: string) => {
@@ -326,14 +339,16 @@ const AuthenticatedWorkspace: React.FC<{
       </MainLayout>
 
       {adminModalOpen && (
-        <UserManagementModal
-          actor={profile}
-          onClose={() => {
-            setAdminModalOpen(false);
-            void refreshActiveUsers();
-          }}
-          onToast={(m) => setConfirmMessage(m)}
-        />
+        <Suspense fallback={null}>
+          <UserManagementModal
+            actor={profile}
+            onClose={() => {
+              setAdminModalOpen(false);
+              void refreshActiveUsers();
+            }}
+            onToast={(m) => setConfirmMessage(m)}
+          />
+        </Suspense>
       )}
 
       {confirmReq && (

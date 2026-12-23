@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { LabIconicsLogo } from './LabIconicsLogo';
-import { MicrobiologyScene } from './MicrobiologyScene';
+
+const MicrobiologyScene = lazy(() =>
+  import('./MicrobiologyScene').then((m) => ({ default: m.MicrobiologyScene }))
+);
 
 interface AuthGateProps {
   loading: boolean;
@@ -28,6 +31,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -72,6 +77,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setLocalError(null);
   };
 
@@ -81,7 +88,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     <div className="em-login">
       <div className="em-login-bg" aria-hidden="true">
         <div className="em-login-horizon" />
-        <MicrobiologyScene />
+        <Suspense fallback={null}>
+          <MicrobiologyScene />
+        </Suspense>
         <div className="em-login-scrim" />
       </div>
 
@@ -91,8 +100,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <span className="em-login-wordmark">LAB ICONICS LIMS-ELN</span>
         </div>
         <div className="em-login-version">
-          Version - <span>3.0</span>
+          Version <span>3.0</span>
+          <span className="em-login-sep" aria-hidden="true">·</span>
+          <span>Environmental Monitoring</span>
         </div>
+        <h1 className="em-login-heading">
+          {mode === 'login'
+            ? 'Sign in to your workspace'
+            : mode === 'register'
+              ? 'Create a new account'
+              : 'Reset your password'}
+        </h1>
 
         {shownError && (
           <div className="em-login-alert err" role="alert">
@@ -150,20 +168,40 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           {mode !== 'reset' && (
             <div className="em-field">
               <label htmlFor="em-password">Password</label>
-              <div className="em-input-wrap">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+              <div className="em-input-wrap em-input-has-toggle">
+                <svg className="em-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
                   <circle cx="8" cy="12" r="4" />
                   <path d="M12 12h9M17 12v3M20 12v2.5" strokeLinecap="round" />
                 </svg>
                 <input
                   id="em-password"
                   className="em-input"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   placeholder="Enter password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
+                <button
+                  type="button"
+                  className="em-eye-btn"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                      <path d="M3 3l18 18" strokeLinecap="round" />
+                      <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" strokeLinecap="round" />
+                      <path d="M9.9 5.2A10.4 10.4 0 0 1 12 5c5 0 9.1 3.2 10 7-.4 1.6-1.3 3-2.5 4.2M6.2 6.2C4.3 7.5 2.8 9.6 2 12c.9 3.8 5 7 10 7 1.4 0 2.8-.3 4-.8" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                      <path d="M2 12c1-3.8 5-7 10-7s9 3.2 10 7c-1 3.8-5 7-10 7s-9-3.2-10-7Z" strokeLinejoin="round" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
+                </button>
               </div>
             </div>
           )}
@@ -171,20 +209,40 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           {mode === 'register' && (
             <div className="em-field">
               <label htmlFor="em-confirm-password">Confirm Password</label>
-              <div className="em-input-wrap">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+              <div className="em-input-wrap em-input-has-toggle">
+                <svg className="em-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
                   <circle cx="8" cy="12" r="4" />
                   <path d="M12 12h9M17 12v3M20 12v2.5" strokeLinecap="round" />
                 </svg>
                 <input
                   id="em-confirm-password"
                   className="em-input"
-                  type="password"
+                  type={showConfirmPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   placeholder="Re-enter password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                 />
+                <button
+                  type="button"
+                  className="em-eye-btn"
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  aria-pressed={showConfirmPassword}
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                >
+                  {showConfirmPassword ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                      <path d="M3 3l18 18" strokeLinecap="round" />
+                      <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" strokeLinecap="round" />
+                      <path d="M9.9 5.2A10.4 10.4 0 0 1 12 5c5 0 9.1 3.2 10 7-.4 1.6-1.3 3-2.5 4.2M6.2 6.2C4.3 7.5 2.8 9.6 2 12c.9 3.8 5 7 10 7 1.4 0 2.8-.3 4-.8" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                      <path d="M2 12c1-3.8 5-7 10-7s9 3.2 10 7c-1 3.8-5 7-10 7s-9-3.2-10-7Z" strokeLinejoin="round" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
+                </button>
               </div>
             </div>
           )}
@@ -277,8 +335,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       </div>
 
       <div className="em-login-foot">
+        <span>Lab Iconics LIMS-ELN</span>
         <span>Role-Based Access Control</span>
-        <span>Firebase Auth · Cloud Firestore · asia-south1 (Mumbai)</span>
       </div>
     </div>
   );

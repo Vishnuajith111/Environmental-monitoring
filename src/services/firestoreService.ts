@@ -369,6 +369,14 @@ const VALID_SCHED_STATUSES = [
 
 const INCHARGE_MAP_RECORD_ID = '__incharge_map__';
 const emSyncCache = new Map<string, string>();
+let lastEmLoadCache: { ts: number; data: EmMastersAndSchedules } | null = null;
+let lastAdminRecordsCache: { ts: number; data: EmAdminRecordSummary[] } | null = null;
+const READ_CACHE_TTL_MS = 30_000;
+
+function invalidateEmReadCaches(): void {
+  lastEmLoadCache = null;
+  lastAdminRecordsCache = null;
+}
 
 function fnv1aHex(input: string): string {
   let hash = 0x811c9dc5;
@@ -398,7 +406,11 @@ export interface EmMastersAndSchedules {
   incharge: Record<string, string>;
 }
 
-export async function loadEmMastersAndSchedules(): Promise<EmMastersAndSchedules> {
+export async function loadEmMastersAndSchedules(force = false): Promise<EmMastersAndSchedules> {
+  if (!force && lastEmLoadCache && Date.now() - lastEmLoadCache.ts < READ_CACHE_TTL_MS) {
+    return lastEmLoadCache.data;
+  }
+
   const result: EmMastersAndSchedules = {
     grades: [],
     locs: [],
@@ -477,6 +489,7 @@ export async function loadEmMastersAndSchedules(): Promise<EmMastersAndSchedules
       }
     });
 
+    lastEmLoadCache = { ts: Date.now(), data: result };
     return result;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'emGrades|emLocations|emSchedules');
@@ -533,47 +546,39 @@ export async function saveEmMastersAndSchedules(
     return 0;
   }
 
-  let writes = 0;
+  const tasks: Array<Promise<boolean>> = [];
 
   const grades = Array.isArray(state.grades) ? (state.grades as Array<Record<string, unknown>>) : [];
   for (const g of grades) {
     if (!g || typeof g.id !== 'string') continue;
     const status = normalizeEmStatus(g.st, VALID_MASTER_STATUSES, 'Active');
-    const json = JSON.stringify(g);
-    if (await upsertEmRecord('emGrades', actor, g.id, status, json)) {
-      writes++;
-    }
+    tasks.push(upsertEmRecord('emGrades', actor, g.id, status, JSON.stringify(g)));
   }
 
   const locs = Array.isArray(state.locs) ? (state.locs as Array<Record<string, unknown>>) : [];
   for (const l of locs) {
     if (!l || typeof l.id !== 'string') continue;
     const status = normalizeEmStatus(l.st, VALID_MASTER_STATUSES, 'Active');
-    const json = JSON.stringify(l);
-    if (await upsertEmRecord('emLocations', actor, l.id, status, json)) {
-      writes++;
-    }
+    tasks.push(upsertEmRecord('emLocations', actor, l.id, status, JSON.stringify(l)));
   }
 
   const scheds = Array.isArray(state.scheds) ? (state.scheds as Array<Record<string, unknown>>) : [];
   for (const s of scheds) {
     if (!s || typeof s.id !== 'string') continue;
     const status = normalizeEmStatus(s.st, VALID_SCHED_STATUSES, 'Active');
-    const json = JSON.stringify(s);
-    if (await upsertEmRecord('emSchedules', actor, s.id, status, json)) {
-      writes++;
-    }
+    tasks.push(upsertEmRecord('emSchedules', actor, s.id, status, JSON.stringify(s)));
   }
 
   if (state.incharge && typeof state.incharge === 'object') {
     const json = JSON.stringify(state.incharge);
     if (json.length <= 120000) {
-      if (await upsertEmRecord('emSchedules', actor, INCHARGE_MAP_RECORD_ID, 'Active', json)) {
-        writes++;
-      }
+      tasks.push(upsertEmRecord('emSchedules', actor, INCHARGE_MAP_RECORD_ID, 'Active', json));
     }
   }
 
+  const results = await Promise.all(tasks);
+  const writes = results.filter(Boolean).length;
+  if (writes > 0) invalidateEmReadCaches();
   return writes;
 }
 
@@ -627,7 +632,11 @@ export interface EmAdminRecordSummary {
   status: string;
 }
 
-export async function listEmRecordsForAdmin(): Promise<EmAdminRecordSummary[]> {
+export async function listEmRecordsForAdmin(force = false): Promise<EmAdminRecordSummary[]> {
+  if (!force && lastAdminRecordsCache && Date.now() - lastAdminRecordsCache.ts < READ_CACHE_TTL_MS) {
+    return lastAdminRecordsCache.data;
+  }
+
   const rows: EmAdminRecordSummary[] = [];
   try {
     const [gradeSnap, locSnap, schedSnap] = await Promise.all([
@@ -717,6 +726,7 @@ export async function listEmRecordsForAdmin(): Promise<EmAdminRecordSummary[]> {
       });
     });
 
+    lastAdminRecordsCache = { ts: Date.now(), data: rows };
     return rows;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'emGrades|emLocations|emSchedules');
@@ -735,6 +745,7 @@ export async function deleteEmRecord(
   try {
     await deleteDoc(doc(db, target.collection, target.docId));
     emSyncCache.delete(path);
+    invalidateEmReadCaches();
 
     await addDoc(collection(db, 'electronicSignatures'), {
       entityType: target.collection,
