@@ -63,10 +63,10 @@ export const Header: React.FC<HeaderProps> = ({
       </button>
 
       <div className="hr">
-        <span id="clk">{clock}</span>
-        <span>Instance - 3.1b |</span>
-        <span>{userName.toUpperCase()}</span>
-        <span>{userRole}</span>
+        <span id="clk" className="hr-clk">{clock}</span>
+        <span className="hr-inst">Instance - 3.1b |</span>
+        <span className="hr-user">{userName.toUpperCase()}</span>
+        <span className="hr-role">{userRole}</span>
         <span className="hi" id="hi">
           {HEADER_ACTIONS.map((action) => (
             <button

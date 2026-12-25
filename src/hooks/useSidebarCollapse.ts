@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const STORAGE_KEY = 'em.nav.collapsed';
+const MOBILE_QUERY = '(max-width: 900px)';
 
 function readInitialCollapsed(): boolean {
   try {
@@ -8,6 +9,11 @@ function readInitialCollapsed(): boolean {
   } catch {
     return false;
   }
+}
+
+function readIsMobile(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia(MOBILE_QUERY).matches;
 }
 
 function persistCollapsed(value: boolean): void {
@@ -21,10 +27,34 @@ function persistCollapsed(value: boolean): void {
 export function useSidebarCollapse() {
   const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
   const [peeking, setPeeking] = useState<boolean>(false);
+  const [isMobile, setIsMobile] = useState<boolean>(readIsMobile);
+  const [mobileOpen, setMobileOpen] = useState<boolean>(false);
   const navRef = useRef<HTMLElement | null>(null);
   const hotzoneRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const apply = () => {
+      const m = mq.matches;
+      setIsMobile(m);
+      if (!m) {
+        setMobileOpen(false);
+      } else {
+        setPeeking(false);
+      }
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+
   const toggle = useCallback(() => {
+    if (readIsMobile()) {
+      setMobileOpen((prev) => !prev);
+      setPeeking(false);
+      return;
+    }
     setCollapsed((prev) => {
       const next = !prev;
       persistCollapsed(next);
@@ -37,12 +67,36 @@ export function useSidebarCollapse() {
     setPeeking(false);
   }, []);
 
-  useEffect(() => {
-    document.body.classList.toggle('nav-c', collapsed);
-    document.body.classList.toggle('nav-peek', collapsed && peeking);
-  }, [collapsed, peeking]);
+  const closeMobile = useCallback(() => {
+    setMobileOpen(false);
+  }, []);
 
   useEffect(() => {
+    document.body.classList.toggle('nav-c', !isMobile && collapsed);
+    document.body.classList.toggle('nav-peek', !isMobile && collapsed && peeking);
+    document.body.classList.toggle('nav-m-open', isMobile && mobileOpen);
+  }, [collapsed, peeking, isMobile, mobileOpen]);
+
+  useEffect(() => {
+    return () => {
+      document.body.classList.remove('nav-m-open', 'nav-peek');
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPeeking(false);
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (isMobile) return;
+
     let t1: number | undefined;
     let t2: number | undefined;
     let t3: number | undefined;
@@ -86,9 +140,6 @@ export function useSidebarCollapse() {
         }, 250);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPeeking(false);
-    };
     const onMouseMove = (e: MouseEvent) => {
       if (e.buttons) return;
       const dx = lastX === null ? 0 : e.clientX - lastX;
@@ -106,7 +157,6 @@ export function useSidebarCollapse() {
     hz.addEventListener('mouseleave', onHzLeave);
     nv.addEventListener('mouseenter', onNavEnter);
     nv.addEventListener('mouseleave', onNavLeave);
-    window.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousemove', onMouseMove);
 
     return () => {
@@ -117,10 +167,19 @@ export function useSidebarCollapse() {
       hz.removeEventListener('mouseleave', onHzLeave);
       nv.removeEventListener('mouseenter', onNavEnter);
       nv.removeEventListener('mouseleave', onNavLeave);
-      window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousemove', onMouseMove);
     };
-  }, []);
+  }, [isMobile]);
 
-  return { collapsed, peeking, toggle, hidePeek, navRef, hotzoneRef };
+  return {
+    collapsed,
+    peeking,
+    isMobile,
+    mobileOpen,
+    toggle,
+    hidePeek,
+    closeMobile,
+    navRef,
+    hotzoneRef,
+  };
 }

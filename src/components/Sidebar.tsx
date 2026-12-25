@@ -13,6 +13,7 @@ interface SidebarProps {
   navRef: React.RefObject<HTMLElement | null>;
   onSelectRoute: (route: EngineRoute) => void;
   onToggleGroup: (groupTitle: string) => void;
+  onCloseMobile?: () => void;
   onInactiveModuleClick: () => void;
 }
 
@@ -25,12 +26,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   navRef,
   onSelectRoute,
   onToggleGroup,
+  onCloseMobile,
   onInactiveModuleClick,
 }) => {
   const allowed = (r?: EngineRoute) => (!r ? true : canAccessRoute(userRole, userStatus, r));
 
   return (
-    <nav id="nav" ref={navRef}>
+    <nav id="nav" ref={navRef} aria-label="Main navigation">
+      <div className="nav-mhd">
+        <span>Navigation Menu</span>
+        <button
+          type="button"
+          className="nav-mx"
+          aria-label="Close sidebar"
+          onClick={onCloseMobile}
+        >
+          ×
+        </button>
+      </div>
       {menu.map((group) => {
         const isEm = Boolean(group.em);
         return (

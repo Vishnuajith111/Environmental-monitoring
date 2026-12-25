@@ -33,12 +33,17 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   onAuditClick,
   children,
 }) => {
-  const { collapsed, toggle, hidePeek, navRef, hotzoneRef } = useSidebarCollapse();
+  const { collapsed, isMobile, mobileOpen, toggle, hidePeek, closeMobile, navRef, hotzoneRef } =
+    useSidebarCollapse();
   const menu = limsService.getEngine()?.getMenu() ?? FALLBACK_MENU;
 
   const handleSelectRoute = (route: EngineRoute) => {
     limsService.navigate(route, false);
-    if (collapsed) window.setTimeout(hidePeek, 150);
+    if (isMobile) {
+      closeMobile();
+    } else if (collapsed) {
+      window.setTimeout(hidePeek, 150);
+    }
   };
 
   const handleActionClick = (title: string) => {
@@ -64,15 +69,19 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   return (
     <>
       <Header
-        sidebarCollapsed={collapsed}
+        sidebarCollapsed={isMobile ? !mobileOpen : collapsed}
         userName={userName}
         userRole={userRoleLabel}
         onToggleSidebar={toggle}
-        onBrandClick={() => limsService.navigate('dash', false)}
+        onBrandClick={() => {
+          limsService.navigate('dash', false);
+          if (isMobile) closeMobile();
+        }}
         onActionClick={handleActionClick}
       />
 
       <div id="navhz" ref={hotzoneRef} aria-hidden="true" />
+      <div id="navbk" aria-hidden="true" onClick={closeMobile} />
 
       <div className="wrap">
         <Sidebar
@@ -84,6 +93,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
           navRef={navRef}
           onSelectRoute={handleSelectRoute}
           onToggleGroup={(group) => limsService.toggleMenuGroup(group)}
+          onCloseMobile={closeMobile}
           onInactiveModuleClick={() =>
             limsService.toast('Not part of the Environmental Monitoring prototype')
           }
