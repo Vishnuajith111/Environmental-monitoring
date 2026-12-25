@@ -15,14 +15,14 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 
 // CRITICAL: Always pass the explicit database ID from firebase-applet-config.json.
-// experimentalAutoDetectLongPolling prevents code=unavailable inside iframes/proxies
-// where WebChannel streaming drops on initial handshake.
+// experimentalForceLongPolling uses reliable HTTP long-polling from the first request,
+// avoiding WebChannel handshake drops (code=unavailable) inside iframes, proxies, and mobile networks.
 function initDb(): Firestore {
   try {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -34,7 +34,7 @@ function initDb(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
           localCache: memoryLocalCache(),
         },
         firebaseConfig.firestoreDatabaseId
@@ -122,9 +122,15 @@ function isOfflineOrUnavailableError(error: unknown): boolean {
 export async function testConnection(): Promise<boolean> {
   if (connectionTested) return true;
   if (connectionTestInFlight) return connectionTestInFlight;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
 
   connectionTestInFlight = (async () => {
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return false;
+      }
       try {
         await getDocFromServer(doc(db, 'test', 'connection'));
         connectionTested = true;
@@ -135,7 +141,7 @@ export async function testConnection(): Promise<boolean> {
             await new Promise((resolve) => window.setTimeout(resolve, 1500));
             continue;
           }
-          console.error('Please check your Firebase configuration.');
+          console.warn('Cloud Firestore is currently unreachable; operating with local cache.');
           return false;
         }
         // Missing document or permission error prior to auth still confirms server reachability

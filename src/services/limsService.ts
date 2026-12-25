@@ -1,4 +1,11 @@
-import type { EngineRoute, LimsCounts, LimsSnapshot, LimsUiHandlers } from '../types/lims';
+import type {
+  EngineRoute,
+  LimsCounts,
+  LimsNotification,
+  LimsQuickResult,
+  LimsSnapshot,
+  LimsUiHandlers,
+} from '../types/lims';
 import { getLimsEngine, initLimsEngine, mountLimsPage, subscribeLims } from './limsEngine.js';
 
 export const limsService = {
@@ -29,6 +36,14 @@ export const limsService = {
     getLimsEngine()?.setUsers(names, currentName, currentId);
   },
   getCounts: (): LimsCounts | null => getLimsEngine()?.getCounts() ?? null,
+  getNotifications: (): LimsNotification[] => getLimsEngine()?.getNotifications() ?? [],
+  openNotification: (item: LimsNotification) => {
+    getLimsEngine()?.openNotification(item);
+  },
+  quickSearch: (query: string): LimsQuickResult[] => getLimsEngine()?.quickSearch(query) ?? [],
+  openQuickResult: (item: LimsQuickResult) => {
+    getLimsEngine()?.openQuickResult(item);
+  },
   exportState: () => getLimsEngine()?.exportState() ?? null,
   importState: (partial: Record<string, unknown>) => {
     getLimsEngine()?.importState(partial);
