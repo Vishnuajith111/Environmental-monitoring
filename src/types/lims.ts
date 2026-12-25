@@ -61,6 +61,7 @@ export interface LimsConfirmRequest {
   message: string;
   requireRemark: boolean;
   onConfirm: (remark: string) => void;
+  onCancel?: () => void;
 }
 
 export interface LimsUiHandlers {

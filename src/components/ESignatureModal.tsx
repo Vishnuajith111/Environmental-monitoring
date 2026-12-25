@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import type { UserProfileDoc } from '../types/rbac';
@@ -50,16 +50,32 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [remarkError, setRemarkError] = useState<string | null>(null);
   const [secretError, setSecretError] = useState<string | null>(null);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    cancelledRef.current = false;
+  }, []);
+
+  const safeCancel = useCallback(
+    (e?: React.MouseEvent | KeyboardEvent) => {
+      e?.preventDefault();
+      e?.stopPropagation();
+      if (submitting || cancelledRef.current) return;
+      cancelledRef.current = true;
+      onCancel();
+    },
+    [onCancel, submitting]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !submitting) {
-        onCancel();
+        safeCancel(e);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onCancel, submitting]);
+  }, [safeCancel, submitting]);
 
   const handleAddDefaultRemark = () => {
     if (!selectedRemark) return;
@@ -104,7 +120,7 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
       }
     }
 
-    if (invalid) return;
+    if (invalid || cancelledRef.current) return;
 
     setSubmitting(true);
     try {
@@ -112,6 +128,8 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
         const credential = EmailAuthProvider.credential(user.email || actor.email, password);
         await reauthenticateWithCredential(user, credential);
       }
+
+      if (cancelledRef.current) return;
 
       await onConfirm({
         meaning: (defaultMeaning || 'Authorized Environmental Monitoring action').trim(),
@@ -135,9 +153,7 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="li-esign-title"
-      onClick={() => {
-        if (!submitting) onCancel();
-      }}
+      onClick={safeCancel}
     >
       <div className="li-modal li-modal-esign" onClick={(e) => e.stopPropagation()}>
         <div className="li-modal-hd li-esign-hd">
@@ -146,7 +162,7 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
             type="button"
             className="li-modal-close"
             aria-label="Close"
-            onClick={onCancel}
+            onClick={safeCancel}
             disabled={submitting}
           >
             &times;
@@ -287,7 +303,7 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
             <button
               type="button"
               className="li-btn-cancel"
-              onClick={onCancel}
+              onClick={safeCancel}
               disabled={submitting}
             >
               Cancel

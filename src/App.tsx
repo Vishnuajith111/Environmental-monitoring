@@ -116,6 +116,8 @@ const AuthenticatedWorkspace: React.FC<{
   const [confirmMessage, setConfirmMessage] = useState<string | null>(null);
   const [confirmVariant, setConfirmVariant] = useState<'success' | 'warning'>('success');
   const [confirmReq, setConfirmReq] = useState<LimsConfirmRequest | null>(null);
+  const [confirmSeq, setConfirmSeq] = useState(0);
+  const activeConfirmRef = useRef<LimsConfirmRequest | null>(null);
   const loadedCfgRef = useRef<string | null>(null);
   const syncTimerRef = useRef<number | null>(null);
   const routeRef = useRef<EngineRoute>(snapshot.route);
@@ -179,6 +181,8 @@ const AuthenticatedWorkspace: React.FC<{
         setConfirmMessage(text);
       },
       onConfirm: (req) => {
+        activeConfirmRef.current = req;
+        setConfirmSeq((n) => n + 1);
         setConfirmReq(req);
       },
       onAudit: (auditType, message) => {
@@ -301,10 +305,18 @@ const AuthenticatedWorkspace: React.FC<{
     }
   }, [profile]);
 
+  const handleESignCancel = useCallback(() => {
+    const req = activeConfirmRef.current;
+    activeConfirmRef.current = null;
+    setConfirmReq(null);
+    req?.onCancel?.();
+  }, []);
+
   const handleESignConfirm = useCallback(
     async ({ meaning, comments }: { meaning: string; comments: string }) => {
-      if (!confirmReq) return;
-      const summary = stripHtmlToText(confirmReq.message) || confirmReq.title;
+      const req = activeConfirmRef.current;
+      if (!req) return;
+      const summary = stripHtmlToText(req.message) || req.title;
       await recordEngineSignatureAndAudit(profile, {
         entityType: 'EnvironmentalMonitoring',
         entityId: routeRef.current || 'workspace',
@@ -312,12 +324,13 @@ const AuthenticatedWorkspace: React.FC<{
         reason: comments || undefined,
         summary,
       });
-      const callback = confirmReq.onConfirm;
+      if (activeConfirmRef.current !== req) return;
+      activeConfirmRef.current = null;
       setConfirmReq(null);
-      callback(comments);
+      req.onConfirm(comments);
       scheduleMastersSync();
     },
-    [confirmReq, profile, scheduleMastersSync]
+    [profile, scheduleMastersSync]
   );
 
   const routeAllowed = canAccessRoute(profile.role, profile.status, snapshot.route);
@@ -375,13 +388,14 @@ const AuthenticatedWorkspace: React.FC<{
 
       {confirmReq && (
         <ESignatureModal
+          key={confirmSeq}
           actor={profile}
           title={confirmReq.title || 'Electronic Signature'}
           entitySummary={stripHtmlToText(confirmReq.message) || 'Controlled workflow action'}
           defaultMeaning="Authorized Environmental Monitoring action"
           requireReason={confirmReq.requireRemark}
           onConfirm={handleESignConfirm}
-          onCancel={() => setConfirmReq(null)}
+          onCancel={handleESignCancel}
         />
       )}
 
