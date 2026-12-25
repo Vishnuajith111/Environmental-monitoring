@@ -90,10 +90,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
           openGroups={snapshot.openGroups}
           userRole={userRole}
           userStatus={userStatus}
+          userName={userName}
+          userRoleLabel={userRoleLabel}
           navRef={navRef}
           onSelectRoute={handleSelectRoute}
           onToggleGroup={(group) => limsService.toggleMenuGroup(group)}
           onCloseMobile={closeMobile}
+          onProfileClick={onProfileClick}
+          onSignOut={onSignOut}
           onInactiveModuleClick={() =>
             limsService.toast('Not part of the Environmental Monitoring prototype')
           }

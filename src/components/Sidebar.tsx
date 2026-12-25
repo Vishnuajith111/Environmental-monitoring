@@ -10,10 +10,14 @@ interface SidebarProps {
   openGroups: Record<string, boolean>;
   userRole?: UserRole;
   userStatus?: AccountStatus;
+  userName?: string;
+  userRoleLabel?: string;
   navRef: React.RefObject<HTMLElement | null>;
   onSelectRoute: (route: EngineRoute) => void;
   onToggleGroup: (groupTitle: string) => void;
   onCloseMobile?: () => void;
+  onProfileClick?: () => void;
+  onSignOut?: () => void;
   onInactiveModuleClick: () => void;
 }
 
@@ -23,10 +27,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   openGroups,
   userRole,
   userStatus,
+  userName = 'User',
+  userRoleLabel = '',
   navRef,
   onSelectRoute,
   onToggleGroup,
   onCloseMobile,
+  onProfileClick,
+  onSignOut,
   onInactiveModuleClick,
 }) => {
   const allowed = (r?: EngineRoute) => (!r ? true : canAccessRoute(userRole, userStatus, r));
@@ -106,6 +114,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </React.Fragment>
         );
       })}
+      <div className="nav-mft">
+        <div className="nav-mu">
+          <Icon name="user" className="nav-mu-ic" />
+          <div className="nav-mu-info">
+            <b>{userName}</b>
+            {userRoleLabel && <span>{userRoleLabel}</span>}
+          </div>
+        </div>
+        <div className="nav-macts">
+          <button
+            type="button"
+            className="nav-mb"
+            onClick={() => {
+              onCloseMobile?.();
+              onProfileClick?.();
+            }}
+          >
+            <Icon name="user" /> Profile
+          </button>
+          <button
+            type="button"
+            className="nav-mb out"
+            onClick={() => {
+              onCloseMobile?.();
+              onSignOut?.();
+            }}
+          >
+            <Icon name="out" /> Logout
+          </button>
+        </div>
+      </div>
     </nav>
   );
 };

@@ -58,7 +58,7 @@ export const Header: React.FC<HeaderProps> = ({
       >
         <LabIconicsLogo className="logo" size={32} />
         <div className="brand">
-          LAB ICONICS LIMS-ELN<small>v3.0</small>
+          LAB ICONICS<span className="brand-sub"> LIMS-ELN</span><small>v3.0</small>
         </div>
       </button>
 
@@ -72,7 +72,9 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               key={action.title}
               type="button"
+              data-act={action.title}
               title={action.title}
+              aria-label={action.title}
               onClick={() => onActionClick(action.title)}
             >
               <Icon name={action.icon} className="hic" />
