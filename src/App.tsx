@@ -57,6 +57,14 @@ function stripHtmlToText(raw: string): string {
   }
 }
 
+const VALIDATION_TOAST_RE =
+  /\b(required|mandatory|cannot|must\b|invalid|already exists|already used|not allowed|exceeds|blocked|not part|restricted|no changes to save|no method is approved|no unsubmitted|no active|all active|nothing selected|nothing to download|no additional filters|assign a monitoring in-charge|schedule is on hold|complete the previous|complete every item|answer every item|use delete on|at least one|enter (?:a |the |schedule|monitoring|reason|date|unscheduled|valid)|select (?:a |the |at least|building|frequency|due date)|add at least|in the past|after to date|before (?:the |sampling|incubation|due|start)|was skipped|permission is required|click save changes)\b/i;
+
+function isValidationToast(text: string): boolean {
+  const plain = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return VALIDATION_TOAST_RE.test(plain);
+}
+
 function renderRoutePage(route: EngineRoute, isNew: boolean): React.ReactElement {
   switch (route) {
     case 'dash':
@@ -106,6 +114,7 @@ const AuthenticatedWorkspace: React.FC<{
   const snapshot = useLimsState();
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [confirmMessage, setConfirmMessage] = useState<string | null>(null);
+  const [confirmVariant, setConfirmVariant] = useState<'success' | 'warning'>('success');
   const [confirmReq, setConfirmReq] = useState<LimsConfirmRequest | null>(null);
   const loadedCfgRef = useRef<string | null>(null);
   const syncTimerRef = useRef<number | null>(null);
@@ -160,7 +169,14 @@ const AuthenticatedWorkspace: React.FC<{
   useEffect(() => {
     limsService.setUiHandlers({
       onToast: (message) => {
-        setConfirmMessage(stripHtmlToText(message) || message);
+        const raw = String(message ?? '');
+        const safeBold = raw
+          .replace(/<(?!\/?b\b)[^>]*>/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const text = safeBold || raw;
+        setConfirmVariant(isValidationToast(text) ? 'warning' : 'success');
+        setConfirmMessage(text);
       },
       onConfirm: (req) => {
         setConfirmReq(req);
@@ -262,6 +278,7 @@ const AuthenticatedWorkspace: React.FC<{
 
   const handleUsersClick = useCallback(() => {
     if (!isAdminRole(profile.role, profile.status)) {
+      setConfirmVariant('warning');
       setConfirmMessage('Administrator permission is required to manage users and roles.');
       return;
     }
@@ -270,6 +287,7 @@ const AuthenticatedWorkspace: React.FC<{
 
   const handleAuditClick = useCallback(() => {
     if (!['administrator', 'qa', 'approver'].includes(profile.role)) {
+      setConfirmVariant('warning');
       setConfirmMessage(
         'Audit trail access is restricted to Administrator, QA, and Approver roles.'
       );
@@ -278,6 +296,7 @@ const AuthenticatedWorkspace: React.FC<{
     if (isAdminRole(profile.role, profile.status)) {
       setAdminModalOpen(true);
     } else {
+      setConfirmVariant('success');
       setConfirmMessage('Audit trail is active in Cloud Firestore.');
     }
   }, [profile]);
@@ -369,6 +388,7 @@ const AuthenticatedWorkspace: React.FC<{
       {confirmMessage && !confirmReq && (
         <ConfirmationModal
           message={confirmMessage}
+          variant={confirmVariant}
           onClose={() => setConfirmMessage(null)}
         />
       )}

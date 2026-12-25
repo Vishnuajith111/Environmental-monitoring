@@ -73,6 +73,7 @@ const EM_MENU=MENU.find(m=>m.em);
 const TITLE={dash:["Dashboard"]};EM_MENU.k.forEach(x=>x.k?x.k.forEach(y=>TITLE[y.r]=[x.t,y.t]):TITLE[x.r]=[x.t]);
 let SV={id:"",edit:false},LV={id:"",edit:false},RD=null;
 function go(r,n){SV={id:"",edit:false};LV={id:"",edit:false};RD=null;route=r;isNew=!!n;ui={tab:0,q:"",rev:false};try{history.replaceState(null,"","#"+r+(n?"-new":""))}catch(e){try{location.hash=r+(n?"-new":"")}catch(e2){}}render()}
+function goTab(r,tab){SV={id:"",edit:false};LV={id:"",edit:false};RD=null;route=r;isNew=false;ui={tab:+tab||0,q:"",rev:false};try{history.replaceState(null,"","#"+r)}catch(e){try{location.hash=r}catch(e2){}}render()}
 function nav(){const nv=$("#nav");if(nv&&!__reactShell){let h="";for(const m of MENU){h+=`<div class="m ${m.em?"open":""}" data-m="${m.t}">${ic(m.i)}<em>${m.t}</em>${ic(m.em?"cd":"cr","chv")}</div>`;if(m.em)for(const s of m.k){const act=s.r==route;h+=`<div class="s ${act?"act":""}" ${s.r?`data-r="${s.r}"`:`data-o="${s.t}"`}>${ic(s.i)}<em>${s.t}</em>${s.k?ic(open[s.t]?"cd":"cr","chv"):""}</div>`;if(s.k&&open[s.t])for(const c of s.k)h+=`<div class="s l2 ${c.r==route?"act":""}" data-r="${c.r}">${ic(c.i)}<em>${c.t}</em></div>`}}nv.innerHTML=h;}__emit();}
 {const __b=$("#brnd");if(__b&&!__reactShell)__b.onclick=()=>go("dash");}
 {const __hi=$("#hi");if(__hi&&!__reactShell){__hi.innerHTML=[["back","Back"],["users","Users"],["filec","Activity log"],["user","Profile"],["out","Logout"]].map(([i,t])=>`<button title="${t}">${ic(i,"hic")}</button>`).join("");__hi.onclick=e=>{const b=e.target.closest("button");if(b)toast(b.title+" – not part of the Environmental Monitoring prototype")};}}
@@ -85,28 +86,73 @@ function toast(t){
  const d=document.createElement("div");d.className="toast";d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2200)
 }
 /* ---- Confirmation + remark: every "Submit" button (or any button given cf:{}) asks for confirmation first ---- */
-const CONF={remark:""},CONF_REQ=false; /* set CONF_REQ=true to make the remark mandatory on every submit */
+const CONF={remark:""},CONF_REQ=true; /* remark is mandatory on every e-signature submit */
 function askConfirm(o){
+ const req=o.req??CONF_REQ;
  if(__uiHandlers.onConfirm){
   __uiHandlers.onConfirm({
    title:o.title||"Electronic Signature",
    message:o.msg||"Confirm this controlled action",
-   requireRemark:Boolean(o.req),
+   requireRemark:Boolean(req),
    onConfirm:(r)=>{CONF.remark=r||"";try{o.ok(r||"")}finally{CONF.remark=""}}
   });
   return;
  }
  const v=document.createElement("div");v.className="ov cfo";
- v.innerHTML=`<div class="md cfm"><h3>${o.title||"Confirm Submission"}</h3><div class="bd"><div class="cfq">${o.msg}</div><div class="f${o.req?" rq":""}"><label>Remark${o.req?"":" (optional)"}</label><textarea class="i" id="cf_rm" rows="3" placeholder="${o.req?"Remark is required":"Enter remark"}"></textarea></div></div><div class="ft"></div></div>`;
+ v.innerHTML=`<div class="md cfm"><h3>${o.title||"Confirm Submission"}</h3><div class="bd"><div class="cfq">${o.msg}</div><div class="f${req?" rq":""}"><label>Remark${req?"":" (optional)"}</label><textarea class="i" id="cf_rm" rows="3" placeholder="${req?"Remark is required":"Enter remark"}"></textarea></div></div><div class="ft"></div></div>`;
  const ft=v.querySelector(".ft"),mk=(t,c,f)=>{const x=document.createElement("button");x.className="btn "+c;x.textContent=t;x.onclick=f;ft.append(x)};
  mk("Cancel","g",()=>v.remove());
- mk("Confirm","",()=>{const r=v.querySelector("#cf_rm").value.trim();if(o.req&&!r){toast("Enter a remark to continue");return}v.remove();CONF.remark=r;try{o.ok(r)}finally{CONF.remark=""}});
+ mk("Confirm","",()=>{const r=v.querySelector("#cf_rm").value.trim();if(req&&!r){toast("Enter a remark to continue");return}v.remove();CONF.remark=r;try{o.ok(r)}finally{CONF.remark=""}});
  document.body.append(v);v.querySelector("#cf_rm").focus()}
 const reqOk=o=>[...o.querySelectorAll(".f.rq")].every(f=>[...f.querySelectorAll("input:not([type=checkbox]):not([type=button]):not([type=hidden]):not(.dpn),select,textarea")].filter(e=>!e.disabled).every(e=>String(e.value).trim()!==""));
+/* ---- Inline field validation (Lab Iconics style: red message directly beneath each invalid field) ---- */
+const clearFErrs=root=>{const R=root||document;R.querySelectorAll(".f.has-err,.sto-r.has-err").forEach(f=>f.classList.remove("has-err"));R.querySelectorAll(".ferr-in").forEach(x=>x.classList.remove("ferr-in"));R.querySelectorAll(".ferr-blk").forEach(x=>x.classList.remove("ferr-blk"));R.querySelectorAll(".ferr").forEach(x=>x.remove())};
+const setFErr=(el,msg)=>{
+ if(!el)return null;
+ const dp=el.closest&&el.closest(".dp");
+ if(dp)el=dp;
+ const f=el.closest&&el.closest(".f,.sto-r");
+ if(f){
+  f.classList.add("has-err");
+  el.classList.add("ferr-in");
+  let d=f.querySelector(":scope>.ferr");
+  if(!d){d=document.createElement("div");d.className="ferr";f.append(d)}
+  d.textContent=msg;
+  return d;
+ }
+ el.classList.add("ferr-in");
+ const host=el.parentElement||el;
+ let d=host.querySelector(":scope>.ferr");
+ if(!d){d=document.createElement("div");d.className="ferr";if(el.nextSibling)host.insertBefore(d,el.nextSibling);else host.append(d)}
+ d.textContent=msg;
+ return d;
+};
+const setBlkErr=(el,msg)=>{
+ if(!el)return null;
+ el.classList.add("ferr-blk");
+ let d=el.querySelector(":scope>.ferr");
+ if(!d){d=document.createElement("div");d.className="ferr";el.append(d)}
+ d.textContent=msg;
+ return d;
+};
+const focusFirstErr=root=>{const R=root||document,e=R.querySelector(".ferr-in,.ferr-blk,.ferr");if(e&&e.scrollIntoView)e.scrollIntoView({behavior:"smooth",block:"center"});const inp=R.querySelector("input.ferr-in:not([type=hidden]),select.ferr-in,textarea.ferr-in,.dp.ferr-in>input.i");if(inp&&inp.focus)inp.focus()};
+const clearFieldErr=t=>{
+ if(!t||!t.closest)return;
+ const row=t.closest(".f.has-err,.sto-r.has-err");
+ if(row){row.classList.remove("has-err");row.querySelectorAll(".ferr-in").forEach(x=>x.classList.remove("ferr-in"));const er=row.querySelector(":scope>.ferr");if(er)er.remove()}
+ else{
+  const dp=t.closest(".dp.ferr-in");
+  if(dp){dp.classList.remove("ferr-in");const nx=dp.parentElement&&dp.parentElement.querySelector(":scope>.ferr");if(nx)nx.remove()}
+  else if(t.classList&&t.classList.contains("ferr-in")){t.classList.remove("ferr-in");const nx=t.parentElement&&t.parentElement.querySelector(":scope>.ferr");if(nx)nx.remove()}
+ }
+ const blk=t.closest(".ferr-blk");
+ if(blk){blk.classList.remove("ferr-blk");const er=blk.querySelector(":scope>.ferr");if(er)er.remove()}
+};
+["input","change"].forEach(ev=>document.addEventListener(ev,e=>clearFieldErr(e.target),true));
 function modal(title,body,btns){const o=document.createElement("div");o.className="ov";o.innerHTML=`<div class="md"><h3>${title}</h3><div class="bd">${body}</div><div class="ft"></div></div>`;const ft=o.querySelector(".ft"),close=()=>o.remove();btns.concat([{t:"Close",c:"g"}]).forEach(b=>{const x=document.createElement("button");x.className="btn "+(b.c||"");x.textContent=b.t;
- x.onclick=()=>{const run=()=>{if(!b.f||b.f(o)!==false)close()},cf=b.cf||(/submit/i.test(b.t)?{}:null);
+ x.onclick=()=>{const run=()=>{if(!b.f||b.f(o)!==false)close()},cf=b.cf===false?null:(b.cf||(/\b(submit|sign|approve|validate|revert|reject|terminate|disable|hold|not perform)\b/i.test(b.t)?{}:null));
   if(!b.f||!cf||(b.pre?!b.pre(o):!reqOk(o)))return run(); /* form incomplete: let the form show its own message first */
-  askConfirm({title:cf.title,msg:cf.msg||`Are you sure you want to <b>${b.t}</b>?<span class="cfs">${title}</span>`,req:cf.req??CONF_REQ,ok:run})};
+  askConfirm({title:cf.title||"Electronic Signature",msg:cf.msg||`Confirm <b>${b.t}</b>?<span class="cfs">${title}</span>`,req:cf.req??CONF_REQ,ok:run})};
  ft.append(x)});document.body.append(o)}
 const kv=a=>`<div class="kv">${a.map(([k,v])=>`<div class="kvi"><b>${k}</b><span>${v}</span></div>`).join("")}</div>`;
 const opts=(a,ph)=>`<option value="">${ph}</option>`+a.map(x=>`<option>${x}</option>`).join("");
@@ -122,14 +168,14 @@ function list({title,btn,tabs,key,cols,data,row,click,empty,fields,gdate,glabel,
  $("#pg").innerHTML=`<div class="pt"><h1>${title}</h1><div class="pb"><button class="btn o" id="pp">${ic("print")}Print</button><button class="btn o" id="pd">${ic("dl")}Download</button>${btn?`<button class="btn" id="nb">${btn[0]}</button>`:""}</div></div>
  ${tabs?`<div class="tabs">${tabs.map((t,i)=>`<div class="tab ${i==ui.tab?"on":""}" data-t="${i}">${t}<i>${all[i].length}</i></div>`).join("")}</div>`:""}
  <div class="tb"><div class="sr">${ic("search")}<input id="q" placeholder="Enter Search Param" value="${ui.q}"></div><div class="ss">${ic("sort")}<select id="sfld"><option value="0">Created On</option>${flds.map((f,i)=>`<option value="${i+1}" ${ui.f==i+1?"selected":""}>${f[0]}</option>`).join("")}</select>${ic("cd","cvd")}</div><button class="btn o" id="zs">${ic("lines")}${ui.rev?"A-Z":"Z-A"}</button><button class="btn g" id="rs">Reset</button><button class="ib" id="mf" title="More filters">${ic("dch")}</button></div>
- ${dts&&ui.adv?`<div class="flow" id="advp" style="display:flex;flex-direction:column;gap:10px"><b>Advanced Filter</b>${dts.map((g,i)=>{const R=(ui.d||{})[i]||{};return`<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><span style="min-width:200px"><b>${g.l}</b></span><span>From ${dpk("adf"+i,"",R.f||"")}</span><span>To ${dpk("adt"+i,"",R.t||"")}</span></div>`}).join("")}</div>`:""}
+ ${dts&&ui.adv?`<div class="flow" id="advp" style="display:flex;flex-direction:column;gap:10px"><b>Advanced Filter</b>${dts.map((g,i)=>{const R=(ui.d||{})[i]||{},de=(ui.de||{})[i]||"";return`<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><span style="min-width:200px"><b>${g.l}</b></span><span>From ${dpk("adf"+i,"",R.f||"")}</span><span>To ${dpk("adt"+i,"",R.t||"")}</span>${de?`<div class="ferr" style="flex:0 0 100%;margin:-4px 0 0 214px">${esc(de)}</div>`:""}</div>`}).join("")}</div>`:""}
  <div class="tblw lst-w"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.length?rows.map((r,i)=>`<tr class="${click?"c":""}" data-i="${data.indexOf(r)}">${row(r).map(c=>`<td>${c}</td>`).join("")}</tr>`).join(""):`<tr><td class="empty" colspan="${cols.length}">${empty||"No records available"}</td></tr>`}</tbody></table></div>`;
  if(btn)$("#nb").onclick=()=>go(btn[1],1);
  document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{ui.tab=+t.dataset.t;render()});
  $("#q").oninput=e=>{ui.q=e.target.value;const p=e.target.selectionStart;render();const q=$("#q");q.focus();q.setSelectionRange(p,p)};
  $("#pp").onclick=()=>doPrint();$("#mf").onclick=()=>{if(!dts)return toast("No additional filters for this list");ui.adv=!ui.adv;render()};
  {const sf=$("#sfld");if(sf)sf.onchange=()=>{ui.f=+sf.value;render()}}
- if(dts&&ui.adv)dts.forEach((g,i)=>{const f=$("#adf"+i),t=$("#adt"+i);[f,t].forEach(el=>el.onchange=()=>{const a=dget(f),b=dget(t);ui.d=ui.d||{};if(a&&b&&a>b){toast("From date cannot be after To date");ui.d[i]={f:a,t:""}}else ui.d[i]={f:a,t:b};render()})})
+ if(dts&&ui.adv)dts.forEach((g,i)=>{const f=$("#adf"+i),t=$("#adt"+i);[f,t].forEach(el=>el.onchange=()=>{const a=dget(f),b=dget(t);ui.d=ui.d||{};ui.de=ui.de||{};if(a&&b&&a>b){ui.d[i]={f:a,t:""};ui.de[i]="From date cannot be after To date."}else{ui.d[i]={f:a,t:b};delete ui.de[i]}render()})})
  $("#pd").onclick=()=>{const keep=cols.map((c,i)=>c=="Action"?-1:i).filter(i=>i>=0),q=v=>'"'+v.replace(/\s+/g," ").trim().replace(/"/g,'""')+'"',t=$("#pg table"),csv=[...t.rows].filter(r=>!r.querySelector(".empty")).map(r=>keep.map(i=>q(r.cells[i].textContent)).join(",")).join("\n"),a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download=title.replace(/\W+/g,"_")+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)};
  $("#zs").onclick=()=>{ui.rev=!ui.rev;render()};$("#rs").onclick=()=>{ui={tab:0,q:"",rev:false};render()};
  document.querySelectorAll("tbody tr.c").forEach(tr=>tr.onclick=e=>{if(e.target.closest("button"))return;click(data[+tr.dataset.i])});
@@ -157,7 +203,7 @@ document.addEventListener("mousedown",e=>{if(e.target.closest&&e.target.closest(
 document.addEventListener("keydown",e=>{if(e.key=="Escape"&&pop){e.stopPropagation();close()}},true);
 addEventListener("resize",close);document.addEventListener("scroll",e=>{if(pop&&!pop.contains(e.target))close()},true)})();
 document.addEventListener("change",e=>{const n=e.target;if(n.classList&&n.classList.contains("dpn")){const t=n.parentElement.querySelector("input[type=text]");t.value=n.value?D(n.value):"";t.dispatchEvent(new Event("change",{bubbles:true}))}});
-document.addEventListener("focusout",e=>{const t=e.target;if(!t.matches||!t.matches(".dp input[type=text]")||!t.value.trim())return;const n=t.parentElement.querySelector(".dpn"),i=dget(t);if(i){t.value=D(i);n.value=i}else{toast("Enter date as DD-MMM-YYYY, e.g. 20-FEB-2027");t.value=n.value?D(n.value):""}t.dispatchEvent(new Event("change",{bubbles:true}))});
+document.addEventListener("focusout",e=>{const t=e.target;if(!t.matches||!t.matches(".dp input[type=text]")||!t.value.trim())return;const n=t.parentElement.querySelector(".dpn"),i=dget(t);if(i){t.value=D(i);n.value=i;clearFieldErr(t);t.dispatchEvent(new Event("change",{bubbles:true}))}else{t.value=n.value?D(n.value):"";setFErr(t,"Enter date as DD-MMM-YYYY, e.g. 20-FEB-2027.")}});
 const addD=(i,n)=>{const d=new Date(i+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);return iso(d)};
 const BL={
 "Sterile Manufacturing Block (SMB-01)":["Aseptic Filling Room (AFR-01)","Compounding Room (CMP-01)","Vial Washing and Depyrogenation Room (VWD-01)","Autoclave Unloading Room (AUL-01)","Grade B Gowning Room (GWN-B01)","Material Airlock (MAL-01)"],
@@ -260,39 +306,60 @@ const tstat=x=>{const sc=sch(x);if(x.stage=="Due"&&x.sub)return"Sampling";if(x.s
 const ta=(id,ph="")=>`<textarea class="i" id="${id}" rows="3" placeholder="${ph}"></textarea>`;
 const ACT={
 perform:s=>{if(sch(s).st=="On Hold")return toast("Schedule is on hold – release it first");
- modal("Sampling – "+s.loc,fld("Sampled By",`<input class="i" id="sb" value="Vishnu Ajith">`)+fld("Sampling Date",`${dpk("sd","",TODAY,"")}`)+fld("Remarks",ta("sr")),[{t:"Confirm Sampling",f:o=>{const by=o.querySelector("#sb").value.trim(),dt=dget(o.querySelector("#sd"));if(!by||!dt){toast("Sampled by and date are required");return false}
+ modal("Sampling – "+s.loc,fld("Sampled By",`<input class="i" id="sb" value="Vishnu Ajith">`)+fld("Sampling Date",`${dpk("sd","",TODAY,"")}`)+fld("Remarks",ta("sr")),[{t:"Confirm Sampling",pre:o=>{clearFErrs(o);let ok=true;if(!o.querySelector("#sb").value.trim()){setFErr(o.querySelector("#sb"),"Please enter Sampled By.");ok=false}if(!dget(o.querySelector("#sd"))){setFErr(o.querySelector("#sd"),"Please select Sampling Date (DD-MMM-YYYY).");ok=false}if(!ok)focusFirstErr(o);return ok},f:o=>{const by=o.querySelector("#sb").value.trim(),dt=dget(o.querySelector("#sd"));if(!by||!dt)return false;
  s.ar=s.ar||nextSampleId();s.stage="Sampled";s.by=by;s.on=D(dt);aud("Sampling","Sample "+s.ar+" taken at "+s.loc);
  const sc=sch(s);if(sc.fn&&sc.st=="Active"&&!itemOff(s)&&!itemDel(s)){const nd=addF(s.due,sc.fn,sc.fu);if(!s.end||nd<=s.end){db.samples.push({sch:sc.id,loc:s.loc,g:s.g,m:s.m,due:nd,end:s.end,stage:"Due",ar:""});sc.next=db.samples.filter(x=>x.sch==sc.id&&x.stage=="Due").map(x=>x.due).sort()[0]}}
- toast("Sample "+s.ar+" created");render()}}])},
-np:s=>modal("Not Performed – "+s.loc,fld("Reason",ta("rs2","Enter reason")),[{t:"Submit",pre:o=>!!o.querySelector("#rs2").value.trim(),f:o=>{const v=o.querySelector("#rs2").value.trim();if(!v){toast("Reason is required");return false}s.stage="Not Performed";s.reason=v;aud("Sampling","Not performed: "+s.loc+" – "+v);render()}}]),
-res:s=>{const g={u:IN().u};modal("Enter Result – "+s.ar,fld("Test Date",`${dpk("td","",TODAY,"")}`)+fld("Result ("+g.u+")",`<input type="number" min="0" step="any" class="i" id="rv">`)+fld("Observation / Finding",`<input class="i" id="ob" placeholder="Optional – e.g. organism or visual finding">`)+fld("Remarks",ta("rm")),[{t:"Submit Result",f:o=>{const v=o.querySelector("#rv").value,td=dget(o.querySelector("#td"));if(v===""||!td){toast("Test date and result are required");return false}
- s.val=+v;s.u=g.u;s.obs=o.querySelector("#ob").value.trim()||"-";s.tdt=D(td);s.stage="Analysed";aud("Result","Result "+s.val+" "+g.u+" entered for "+s.ar);toast("Result submitted for review");render()}}])},
-rev:s=>modal("Review – "+s.ar,kv([["Location",lk(PI(s.loc).loc,esc(s.loc))],["Grade/ISO",s.g],["Method",s.m],["Result",s.val+" "+s.u],["Observation",s.obs]])+fld("Reject Reason",ta("rj","Required only if rejecting")),[{t:"Approve",f:()=>{s.stage="Approved";s.appOn=fmt();aud("Approval","Approved result "+s.ar);toast("Approved");render()}},{t:"Reject",c:"rd",f:o=>{const v=o.querySelector("#rj").value.trim();if(!v){toast("Enter a reason to reject");return false}s.stage="Sampled";s.rej=v;aud("Approval","Rejected "+s.ar+" – "+v);toast("Returned for re-entry");render()}}]),
+ toast("Sample <b>"+esc(s.ar)+"</b> has been created.");render()}}])},
+np:s=>modal("Not Performed – "+s.loc,fld("Reason",ta("rs2","Enter reason")),[{t:"Submit",pre:o=>{clearFErrs(o);if(!o.querySelector("#rs2").value.trim()){setFErr(o.querySelector("#rs2"),"Please enter Reason for not performing.");focusFirstErr(o);return false}return true},f:o=>{const v=o.querySelector("#rs2").value.trim();if(!v)return false;s.stage="Not Performed";s.termOn=D(TODAY);s.reason=v;aud("Sampling","Not performed: "+s.loc+" – "+v);toast("Method at <b>"+esc(s.loc)+"</b> has been marked as Not Performed.");render()}}]),
+res:s=>{const g={u:IN().u};modal("Enter Result – "+s.ar,fld("Test Date",`${dpk("td","",TODAY,"")}`)+fld("Result ("+g.u+")",`<input type="number" min="0" step="any" class="i" id="rv">`)+fld("Observation / Finding",`<input class="i" id="ob" placeholder="Optional – e.g. organism or visual finding">`)+fld("Remarks",ta("rm")),[{t:"Submit Result",pre:o=>{clearFErrs(o);let ok=true;if(!dget(o.querySelector("#td"))){setFErr(o.querySelector("#td"),"Please select Test Date (DD-MMM-YYYY).");ok=false}if(o.querySelector("#rv").value===""){setFErr(o.querySelector("#rv"),"Please enter Result ("+g.u+").");ok=false}if(!ok)focusFirstErr(o);return ok},f:o=>{const v=o.querySelector("#rv").value,td=dget(o.querySelector("#td"));if(v===""||!td)return false;
+ s.val=+v;s.u=g.u;s.obs=o.querySelector("#ob").value.trim()||"-";s.tdt=D(td);s.stage="Analysed";aud("Result","Result "+s.val+" "+g.u+" entered for "+s.ar);toast("Result for <b>"+esc(s.ar)+"</b> has been submitted for review.");render()}}])},
+rev:s=>modal("Review – "+s.ar,kv([["Location",lk(PI(s.loc).loc,esc(s.loc))],["Grade/ISO",s.g],["Method",s.m],["Result",s.val+" "+s.u],["Observation",s.obs]])+fld("Reject Reason",ta("rj","Required only if rejecting")),[{t:"Approve",f:()=>{s.stage="Approved";s.appOn=fmt();aud("Approval","Approved result "+s.ar);toast("Result <b>"+esc(s.ar)+"</b> has been approved.");render()}},{t:"Reject",c:"rd",pre:o=>{clearFErrs(o);if(!o.querySelector("#rj").value.trim()){setFErr(o.querySelector("#rj"),"Please enter Reject Reason.");focusFirstErr(o);return false}return true},f:o=>{const v=o.querySelector("#rj").value.trim();if(!v)return false;s.stage="Sampled";s.rej=v;aud("Approval","Rejected "+s.ar+" – "+v);toast("Result <b>"+esc(s.ar)+"</b> has been returned for re-entry.");render()}}]),
 gcoa:s=>{s.coa="COA-26-"+p2(++seq.coa).padStart(4,"0");s.stage="COA Generated";aud("COA","Generated "+s.coa);render();ACT.vcoa(s)},
 vcoa:s=>modal(s.coa,`<div class="coa"><h4>CERTIFICATE OF ANALYSIS – ENVIRONMENTAL MONITORING</h4>${kv([["COA No.",s.coa],["Sample ID",s.ar],["Location",lk(PI(s.loc).loc,esc(s.loc))],["Grade/ISO",s.g],["Method",s.m],["Result",s.val+" "+s.u],["Approved On",s.appOn]])}</div>`,[{t:"Print",f:()=>{doPrint();return false}}]),
-hold:sc=>{if(sc.st=="Disabled"||sc.st=="Terminated")return toast("Disabled schedule cannot be placed on hold");modal("Hold – "+sc.id,fld("Reason",ta("hr")),[{t:"Hold",f:o=>{const v=o.querySelector("#hr").value.trim();if(!v){toast("Reason is required");return false}sc.st="On Hold";sc.reason=v;aud("Schedule","Held "+sc.id);render()}}])},
-rel:sc=>{if(sc.st=="Disabled"||sc.st=="Terminated")return toast("Disabled schedule cannot be released");const nd=noDS(sc.locs);if(nd.length)return toast("Cannot release "+sc.id+": no datasheet configured for "+nd.map(x=>x.split("/").pop()).join(", "));sc.st="Active";sc.reason="";aud("Schedule","Released "+sc.id);toast("Schedule released");render()}};
+hold:sc=>{if(sc.st=="Disabled"||sc.st=="Terminated")return toast("Disabled schedule cannot be placed on hold");modal("Hold – "+sc.id,fld("Reason",ta("hr")),[{t:"Hold",pre:o=>{clearFErrs(o);if(!o.querySelector("#hr").value.trim()){setFErr(o.querySelector("#hr"),"Please enter Reason for holding this schedule.");focusFirstErr(o);return false}return true},f:o=>{const v=o.querySelector("#hr").value.trim();if(!v)return false;sc.st="On Hold";sc.reason=v;aud("Schedule","Held "+sc.id);toast("Schedule <b>"+esc(sc.id)+"</b> has been placed on hold.");render()}}])},
+rel:sc=>{if(sc.st=="Disabled"||sc.st=="Terminated")return toast("Disabled schedule cannot be released");const nd=noDS(sc.locs);if(nd.length)return toast("Cannot release "+sc.id+": no datasheet configured for "+nd.map(x=>x.split("/").pop()).join(", "));askConfirm({title:"Electronic Signature",msg:`Release schedule <b>${esc(sc.id)}</b> back to Active status?`,ok:()=>{sc.st="Active";sc.reason="";aud("Schedule","Released "+sc.id);toast("Schedule <b>"+esc(sc.id)+"</b> has been released.");render()}})}};
 const PAGES={};
 /* Dashboard: 2x2 report panels matching the reference UI theme with live Environmental Monitoring data */
-const DASH={q:"",so:false,one:false,mode:{grade:"bar",samp:"bar",loc:"line",coa:"pie"},dim:{grade:"2d",samp:"2d",loc:"2d",coa:"2d"}};
+const DASH={q:"",so:false,one:false,loc:"",idx:"samp",duePop:false,gf:"all",mode:{samp:"bar",coa:"pie"},dim:{samp:"2d",coa:"2d"}};
 const DCOL=["#2f5a87","#70a3ca","#a4cae3","#c6ddec"];
 const niceMax=m=>{if(m<=0)return 6;if(m<=6)return Math.max(6,Math.ceil(m));if(m<=10)return 10;const p=Math.pow(10,Math.floor(Math.log10(m)));const f=m/p;return (f<=1.2?1.2:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p};
 const shadeHex=(h,p)=>{const n=parseInt(h.slice(1),16),r=Math.min(255,Math.max(0,(n>>16)+p)),g=Math.min(255,Math.max(0,((n>>8)&255)+p)),b=Math.min(255,Math.max(0,(n&255)+p));return"#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1)};
+const dashCycleOf=s=>cycles().find(z=>z.id==s.sch&&z.due==s.due);
+const dashSchedLbl=s=>{const c=dashCycleOf(s);return c?c.id+"/"+c.no:s.sch||"--"};
+const dashAssigned=s=>{const c=dashCycleOf(s),lid=PI(s.loc).loc,raw=c&&db.incharge?db.incharge[icKey(c,lid)]:"";return raw?icLbl(raw):(s.sm&&s.sm.by)||"Not assigned"};
+const dashSubTime=s=>{const tr=(s.trail||[]).find(t=>/Submitted for sampling/i.test(t.a||""));return tr&&tr.t?tr.t:(s.subOn?s.subOn:"Not submitted yet")};
+const fmtHrs=ms=>{const h=ms/H1;if(h>=1)return (Number.isInteger(h)?h:h.toFixed(1).replace(/\.0$/,""))+" h";const m=Math.max(0,Math.round(ms/MI));return m+" min"};
+function openDueDetailsModal(initTab){
+ const dueRows=db.samples.filter(s=>s.stage=="Due").sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.sch<b.sch?-1:1);
+ const subRows=db.samples.filter(s=>s.sub||["Sampling","Incubation","Collection"].includes(s.stage)).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:(a.ar||"")<(b.ar||"")?-1:1);
+ const tabBtns=(cur)=>`<div class="ddue-tabs"><button type="button" class="ddue-tab ${cur=="due"?"on":""}" data-dtab="due">Due Tasks <i>${dueRows.length}</i></button><button type="button" class="ddue-tab ${cur=="sub"?"on":""}" data-dtab="sub">Submitted for Sampling <i>${subRows.length}</i></button></div>`;
+ const tbl=(rows,cur)=>rows.length?`<div class="tblw ddue-tw"><table class="hxn"><thead><tr><th>Schedule ID</th><th>${cur=="due"?"Due Date":"Sample ID"}</th><th>Location / Point</th><th>Method</th><th>Assigned To</th><th>Submitted for Sampling Time</th><th>Status</th></tr></thead><tbody>${rows.map(s=>{const lid=PI(s.loc).loc,pt=s.loc.split("/").pop();return`<tr><td><b>${esc(dashSchedLbl(s))}</b></td><td>${cur=="due"?D(s.due):`<b>${esc(s.ar||"--")}</b>`}</td><td>${esc(lid)} <span class="sm2">/ ${esc(pt)}</span></td><td>${esc(s.m||"--")}</td><td>${esc(dashAssigned(s))}</td><td>${esc(dashSubTime(s))}</td><td>${sp(cur=="due"?tstat(s):s.stage)}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="dc-ebox" style="margin:14px auto">No records available.</div>`;
+ const cur0=initTab||"due";
+ modal("Due Sampling Details",`<div id="ddue_wrap">${tabBtns(cur0)}${tbl(cur0=="due"?dueRows:subRows,cur0)}</div>`,[]);
+ const o=lastModal();if(!o)return;
+ const md=o.querySelector(".md");if(md)md.classList.add("wide");
+ const wire=()=>{o.querySelectorAll("[data-dtab]").forEach(b=>b.onclick=()=>{const t=b.dataset.dtab;o.querySelector("#ddue_wrap").innerHTML=tabBtns(t)+tbl(t=="due"?dueRows:subRows,t);wire()})};
+ wire();
+}
 function dashChartSvg(id,type,dim,series,yLabel,legendLabel){
  const W=560,H=270,L=68,R=26,T=30,B=44,pw=W-L-R,ph=H-T-B,tot=series.reduce((s,x)=>s+x.v,0);
+ const navAttr=x=>x.r?` class="dc-clk" data-dnav="${esc(x.r)}:${x.tab??0}" role="button" tabindex="0"`:x.act?` class="dc-clk" data-dact="${esc(x.act)}" role="button" tabindex="0"`:"";
+ const navTip=x=>x.r?`<title>View ${esc(x.l)} in Environmental COA/Report</title>`:x.act?`<title>${esc(x.tip||("View "+x.l+" details"))}</title>`:"";
+ const hasNav=series.some(x=>x.r||x.act);
+ const legHtml=hasNav?`<div class="dc-leg">${series.map((x,i)=>x.r?`<button type="button" class="dc-legbtn" data-dnav="${esc(x.r)}:${x.tab??0}" title="View ${esc(x.l)} (${x.v})"><i style="background:${DCOL[i%DCOL.length]}"></i>${esc(x.l)} (${x.v})</button>`:x.act?`<button type="button" class="dc-legbtn" data-dact="${esc(x.act)}" title="${esc(x.tip||("View "+x.l+" details"))}"><i style="background:${DCOL[i%DCOL.length]}"></i>${esc(x.l)} (${x.v})</button>`:`<span><i style="background:${DCOL[i%DCOL.length]}"></i>${esc(x.l)} (${x.v})</span>`).join("")}</div>`:`<div class="dc-leg"><span><i style="background:#c3cbd4"></i>${esc(legendLabel)}</span></div>`;
  if(!tot){return`<div class="dc-emp"><button type="button" class="dc-ref" data-dref="${id}" title="Refresh">${ic("refresh")}</button><div class="dc-ebox">No records available.</div></div>`}
  if(type=="pie"){
   const cx=W/2,cy=128,rx=84,ry=dim=="3d"?56:84,d3=dim=="3d"?18:0;
   let a=-Math.PI/2,out=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(legendLabel)}"><defs><filter id="ds-${id}" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="-4" dy="5" stdDeviation="4" flood-color="#000" flood-opacity="0.14"/></filter></defs>`;
-  const parts=series.filter(x=>x.v>0).map((x,i)=>{const da=(x.v/tot)*Math.PI*2,a0=a,a1=a+da;a=a1;return{...x,a0,a1,c:DCOL[i%DCOL.length]}});
-  if(d3){parts.forEach(p=>{const x0=cx+rx*Math.cos(p.a0),y0=cy+ry*Math.sin(p.a0),x1=cx+rx*Math.cos(p.a1),y1=cy+ry*Math.sin(p.a1),lg=p.a1-p.a0>Math.PI?1:0;out+=`<path d="M ${x0} ${y0} L ${x0} ${y0+d3} A ${rx} ${ry} 0 ${lg} 1 ${x1} ${y1+d3} L ${x1} ${y1} A ${rx} ${ry} 0 ${lg} 0 ${x0} ${y0} Z" fill="${shadeHex(p.c,-26)}"/>`})}
+  const parts=series.map((x,i)=>({...x,c:DCOL[i%DCOL.length]})).filter(x=>x.v>0).map(x=>{const da=(x.v/tot)*Math.PI*2,a0=a,a1=a+da;a=a1;return{...x,a0,a1}});
+  if(d3){parts.forEach(p=>{const x0=cx+rx*Math.cos(p.a0),y0=cy+ry*Math.sin(p.a0),x1=cx+rx*Math.cos(p.a1),y1=cy+ry*Math.sin(p.a1),lg=p.a1-p.a0>Math.PI?1:0;out+=`<path d="M ${x0} ${y0} L ${x0} ${y0+d3} A ${rx} ${ry} 0 ${lg} 1 ${x1} ${y1+d3} L ${x1} ${y1} A ${rx} ${ry} 0 ${lg} 0 ${x0} ${y0} Z" fill="${shadeHex(p.c,-26)}"${navAttr(p)}>${navTip(p)}</path>`})}
   out+=`<g filter="url(#ds-${id})">`;
-  if(parts.length==1){out+=`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${parts[0].c}"/>`}else{
-   parts.forEach(p=>{const x0=cx+rx*Math.cos(p.a0),y0=cy+ry*Math.sin(p.a0),x1=cx+rx*Math.cos(p.a1),y1=cy+ry*Math.sin(p.a1),lg=p.a1-p.a0>Math.PI?1:0;out+=`<path d="M ${cx} ${cy} L ${x0} ${y0} A ${rx} ${ry} 0 ${lg} 1 ${x1} ${y1} Z" fill="${p.c}" stroke="#fff" stroke-width="1.5"/>`});
+  if(parts.length==1){const p=parts[0];out+=`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${p.c}"${navAttr(p)}>${navTip(p)}</ellipse>`}else{
+   parts.forEach(p=>{const x0=cx+rx*Math.cos(p.a0),y0=cy+ry*Math.sin(p.a0),x1=cx+rx*Math.cos(p.a1),y1=cy+ry*Math.sin(p.a1),lg=p.a1-p.a0>Math.PI?1:0;out+=`<path d="M ${cx} ${cy} L ${x0} ${y0} A ${rx} ${ry} 0 ${lg} 1 ${x1} ${y1} Z" fill="${p.c}" stroke="#fff" stroke-width="1.5"${navAttr(p)}>${navTip(p)}</path>`});
   }
   out+=`</g>`;
-  parts.forEach(p=>{const mid=(p.a0+p.a1)/2,lx=cx+(rx+24)*Math.cos(mid),ly=cy+(ry+20)*Math.sin(mid),anc=Math.cos(mid)>=0?"start":"end";out+=`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anc}" font-size="11.5" font-weight="700" fill="#182028">${esc(p.l)} ${p.v}</text>`});
-  out+=`</svg><div class="dc-leg">${parts.map(p=>`<span><i style="background:${p.c}"></i>${esc(p.l)} (${p.v})</span>`).join("")}</div>`;
+  parts.forEach(p=>{const mid=(p.a0+p.a1)/2,lx=cx+(rx+24)*Math.cos(mid),ly=cy+(ry+20)*Math.sin(mid),anc=Math.cos(mid)>=0?"start":"end";out+=`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anc}" font-size="11.5" font-weight="700" fill="#182028"${navAttr(p)}>${navTip(p)}${esc(p.l)} ${p.v}</text>`});
+  out+=`</svg>`+(hasNav?legHtml:`<div class="dc-leg">${parts.map(p=>`<span><i style="background:${p.c}"></i>${esc(p.l)} (${p.v})</span>`).join("")}</div>`);
   return out;
  }
  const rawMax=Math.max(...series.map(x=>x.v),1),max=niceMax(rawMax),ticks=rawMax<=6?6:5,step=max/ticks;
@@ -303,42 +370,204 @@ function dashChartSvg(id,type,dim,series,yLabel,legendLabel){
   const pts=series.map((s,i)=>{const x=series.length==1?L+pw/2:L+(i+0.5)*(pw/series.length),y=T+ph-(s.v/max)*ph;return{...s,x,y}});
   const vgrid=pts.map(p=>`<line x1="${p.x.toFixed(1)}" y1="${T}" x2="${p.x.toFixed(1)}" y2="${T+ph}" stroke="#e2e6eb" stroke-dasharray="3 3" stroke-width="1"/>`).join("");
   const d=pts.map((p,i)=>(i?"L":"M")+" "+p.x.toFixed(1)+" "+p.y.toFixed(1)).join(" ");
-  return`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(legendLabel)}">${grid}${vgrid}${axis}<path d="${d}" fill="none" stroke="#2f5a87" stroke-width="2.2"/>${pts.map(p=>`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="#fff" stroke="#2f5a87" stroke-width="2.2"/><text x="${p.x.toFixed(1)}" y="${(p.y-11).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#182028">${esc(p.l)} ${p.v}</text><text x="${p.x.toFixed(1)}" y="${T+ph+18}" text-anchor="middle" font-size="11" fill="#4f5b67">${esc(p.l)}</text>`).join("")}</svg><div class="dc-leg"><span><i style="background:#c3cbd4"></i>${esc(legendLabel)}</span></div>`;
+  return`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(legendLabel)}">${grid}${vgrid}${axis}<path d="${d}" fill="none" stroke="#2f5a87" stroke-width="2.2"/>${pts.map(p=>`<g${navAttr(p)}>${navTip(p)}<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="10" fill="transparent"/><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="#fff" stroke="#2f5a87" stroke-width="2.2"/><text x="${p.x.toFixed(1)}" y="${(p.y-11).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#182028">${esc(p.l)} ${p.v}</text><text x="${p.x.toFixed(1)}" y="${T+ph+18}" text-anchor="middle" font-size="11" fill="#4f5b67">${esc(p.l)}</text></g>`).join("")}</svg>${legHtml}`;
  }
  const n=series.length,slot=pw/n,bw=n==1?Math.min(200,pw*0.48):Math.min(82,slot*0.46),dx=dim=="3d"?10:0,dy=dim=="3d"?8:0;
- const bars=series.map((s,i)=>{const cx=L+(i+0.5)*slot,x=cx-bw/2,h=(s.v/max)*ph,y=T+ph-h,c=DCOL[i%DCOL.length];const top3=dx?`<polygon points="${x},${y} ${x+dx},${y-dy} ${x+bw+dx},${y-dy} ${x+bw},${y}" fill="${shadeHex(c,24)}"/><polygon points="${x+bw},${y} ${x+bw+dx},${y-dy} ${x+bw+dx},${T+ph-dy} ${x+bw},${T+ph}" fill="${shadeHex(c,-28)}"/>`:"";return`<g><rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h,0).toFixed(1)}" fill="${c}" filter="url(#bs-${id})"/>${top3}<text x="${(cx+dx*0.35).toFixed(1)}" y="${(y-dy-8).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" fill="#141c24">${esc(s.l)} ${s.v}</text><text x="${cx.toFixed(1)}" y="${T+ph+19}" text-anchor="middle" font-size="11" fill="#4f5b67">${esc(s.l)}</text></g>`}).join("");
- return`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(legendLabel)}"><defs><filter id="bs-${id}" x="-25%" y="-15%" width="150%" height="140%"><feDropShadow dx="-8" dy="5" stdDeviation="6" flood-color="#000" flood-opacity="0.18"/></filter></defs>${grid}${axis}${bars}</svg><div class="dc-leg"><span><i style="background:#c3cbd4"></i>${esc(legendLabel)}</span></div>`;
+ const bars=series.map((s,i)=>{const cx=L+(i+0.5)*slot,x=cx-bw/2,h=(s.v/max)*ph,y=T+ph-h,c=DCOL[i%DCOL.length];const top3=dx?`<polygon points="${x},${y} ${x+dx},${y-dy} ${x+bw+dx},${y-dy} ${x+bw},${y}" fill="${shadeHex(c,24)}"/><polygon points="${x+bw},${y} ${x+bw+dx},${y-dy} ${x+bw+dx},${T+ph-dy} ${x+bw},${T+ph}" fill="${shadeHex(c,-28)}"/>`:"";return`<g${navAttr(s)}>${navTip(s)}<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h,0).toFixed(1)}" fill="${c}" filter="url(#bs-${id})"/>${top3}<text x="${(cx+dx*0.35).toFixed(1)}" y="${(y-dy-8).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" fill="#141c24">${esc(s.l)} ${s.v}</text><text x="${cx.toFixed(1)}" y="${T+ph+19}" text-anchor="middle" font-size="11" fill="#4f5b67">${esc(s.l)}</text></g>`}).join("");
+ return`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(legendLabel)}"><defs><filter id="bs-${id}" x="-25%" y="-15%" width="150%" height="140%"><feDropShadow dx="-8" dy="5" stdDeviation="6" flood-color="#000" flood-opacity="0.18"/></filter></defs>${grid}${axis}${bars}</svg>${legHtml}`;
 }
 PAGES.dash=()=>{
- const grActive=db.grades.filter(g=>g.st=="Active").length;
  const sDue=db.samples.filter(s=>s.stage=="Due").length;
  const sSamp=db.samples.filter(s=>s.stage=="Sampled"||s.stage=="Sampling"||s.stage=="Incubation"||s.stage=="Collection").length;
  const sNP=db.samples.filter(s=>s.stage=="Not Performed"||s.stage=="Terminated").length;
- const lLoc=db.locs.length,lPts=db.locs.reduce((a,l)=>a+(l.pts?l.pts.length:0),0),lSch=db.scheds.length;
- const cGen=db.coas.length,cRel=db.coas.filter(c=>/Release/i.test(c.st||"")).length;
- const cards=[
-  {id:"grade",title:"GRADE / ISO CLASSIFICATION REPORT",y:"No. of Records",leg:"No. of Records",series:[{l:"Active",v:grActive}]},
-  {id:"samp",title:"SAMPLING TASK INDEX REPORT",y:"No. of tasks",leg:"No. of tasks",series:[{l:"Due",v:sDue},{l:"In-Progress",v:sSamp},{l:"Not Performed",v:sNP}]},
-  {id:"loc",title:"MONITORING LOCATION & SCHEDULE REPORT",y:"No. of Records",leg:"No. of Records",series:[{l:"Locations",v:lLoc},{l:"Points",v:lPts},{l:"Schedules",v:lSch}]},
-  {id:"coa",title:"ENVIRONMENTAL COA REPORT",y:"No. of COAs",leg:"No. of COAs",series:cGen?[{l:"Generated",v:cGen-cRel},{l:"Released",v:cRel}].filter(x=>x.v>0):[]}
- ];
- const q=DASH.q.trim().toLowerCase(),shown=q?cards.filter(c=>c.title.toLowerCase().includes(q)||c.series.some(s=>s.l.toLowerCase().includes(q))):cards;
+ const coaCycles=cycles().filter(coaListed);
+ const cGen=coaCycles.filter(c=>coaStat(c)=="COA Generated").length;
+ const cPart=coaCycles.filter(c=>coaStat(c)=="Partially Generated").length;
+ const cNotYet=coaCycles.filter(c=>coaStat(c)=="Ready for COA").length;
+ const expRows=db.samples.filter(s=>s.sm&&s.sm.start&&["Sampling","Incubation","Collection"].includes(s.stage)).map(s=>({s,ph:"sam",lbl:"Exposure",rec:s.sm,plan:s.sm.plan||defExp(s)*MI,start:s.sm.start,end:s.sm.aend||0}));
+ const incRows=db.samples.filter(s=>s.inc&&!s.inc.skipped&&s.inc.start&&["Incubation","Collection"].includes(s.stage)).map(s=>({s,ph:"inc",lbl:"Incubation",rec:s.inc,plan:s.inc.plan||INCUB[0].hrs*H1,start:s.inc.start,end:s.inc.aend||0}));
+ const ganttAll=[...expRows.filter(x=>!x.end),...incRows.filter(x=>!x.end),...expRows.filter(x=>x.end),...incRows.filter(x=>x.end)];
+ const ganttShown=DASH.gf=="exp"?ganttAll.filter(x=>x.ph=="sam"):DASH.gf=="inc"?ganttAll.filter(x=>x.ph=="inc"):ganttAll;
+ const colPending=db.samples.filter(s=>s.stage=="Collection").sort((a,b)=>(a.due<b.due?-1:a.due>b.due?1:(a.ar||"")<(b.ar||"")?-1:1));
+ const idxSeries=[{l:"Due",v:sDue,act:"due",tip:"Click to show Due Sampling Details popup button"},{l:"In-Progress",v:sSamp},{l:"Not Performed",v:sNP}];
+ const idxTitles={samp:"SAMPLING INDEX REPORT",inc:"EXPOSURE / INCUBATION REPORT",col:"COLLECTION INDEX REPORT"};
+ const coaCard={id:"coa",title:"ENVIRONMENTAL COA REPORT",y:"No. of COAs",leg:"No. of COAs",series:[{l:"Generated",v:cGen,r:"coa",tab:3},{l:"Partially Generated",v:cPart,r:"coa",tab:2},{l:"Not Yet Generated",v:cNotYet,r:"coa",tab:1}]};
+ const locs=db.locs||[];
+ if(!DASH.loc||!locs.some(l=>l.id==DASH.loc)){
+  const pref=locs.find(l=>(l.pts||[]).some(p=>p.pos))||locs[0];
+  DASH.loc=pref?pref.id:"";
+ }
+ const selLoc=locs.find(l=>l.id==DASH.loc)||null;
+ const q=DASH.q.trim().toLowerCase();
+ const showIdx=!q||"sampling index report exposure incubation report exposure/ incubation report collection index report gantt due pending collection".includes(q)||idxTitles[DASH.idx].toLowerCase().includes(q)||idxSeries.some(s=>s.l.toLowerCase().includes(q));
+ const showCoa=!q||coaCard.title.toLowerCase().includes(q)||coaCard.series.some(s=>s.l.toLowerCase().includes(q));
+ const buildIdxCard=()=>{
+  const sel=`<select id="didx_sel" class="i didx-sel" aria-label="Select Index Report"><option value="samp" ${DASH.idx=="samp"?"selected":""}>Sampling Index Report</option><option value="inc" ${DASH.idx=="inc"?"selected":""}>Exposure / Incubation Report</option><option value="col" ${DASH.idx=="col"?"selected":""}>Collection Index Report</option></select>`;
+  let headR="",body="";
+  if(DASH.idx=="samp"){
+   const m=DASH.mode.samp,d=DASH.dim.samp;
+   headR=`<div class="dcmodes">${[["line","linec","Line Chart"],["bar","barc","Bar Chart"],["pie","piec","Pie Chart"]].map(([k,i,lbl])=>`<button type="button" class="dcm ${m==k?"on":""}" data-dm="samp:${k}" title="${lbl}" aria-label="${lbl}">${ic(i)}</button>`).join("")}</div>`;
+   body=`<div class="dcb"><div class="dcf"><div class="dc-top"><div class="seg23"><button type="button" class="${d=="2d"?"on":""}" data-dd="samp:2d">2D</button><button type="button" class="${d=="3d"?"on":""}" data-dd="samp:3d">3D</button></div></div><div class="dc-svgw">${dashChartSvg("samp",m,d,idxSeries,"No. of tasks","No. of tasks")}</div>${DASH.duePop?`<div class="ddue-bar"><div class="ddue-bl"><b>Due: ${sDue} task${sDue==1?"":"s"}</b><span>View assigned person &amp; submitted time</span></div><div class="ddue-br"><button type="button" class="btn sm" id="ddue_pop_btn">View Due Details Popup</button><button type="button" class="ddue-x" id="ddue_pop_x" title="Close" aria-label="Close">×</button></div></div>`:""}</div></div>`;
+  }else if(DASH.idx=="inc"){
+   const now=Date.now();
+   headR=`<span class="dfm-tag">${ganttShown.length} Task${ganttShown.length==1?"":"s"}</span>`;
+   const bars=ganttShown.map(g=>{
+    const el=Math.max(0,(g.end||now)-g.start),pct=g.plan?Math.min(100,Math.round(el/g.plan*100)):0,over=!g.end&&g.plan&&el>=g.plan;
+    const stCls=g.end?"done":over?"over":g.ph=="sam"?"exp":"inc";
+    const statusTxt=g.end?"Completed":over?"Ready to End":"In Progress";
+    const si=sIdx(g.s),asg=dashAssigned(g.s);
+    return`<div class="dg-row" data-dopenact="${si}|${g.ph}" role="button" tabindex="0" title="Click to view ${esc(g.lbl)} details for ${esc(g.s.ar||"")}">
+     <div class="dg-col-sch"><button type="button" class="dg-link" data-dopenact="${si}|${g.ph}" title="View ${esc(g.lbl)} details for ${esc(dashSchedLbl(g.s))}">${esc(dashSchedLbl(g.s))}</button></div>
+     <div class="dg-col-ar"><button type="button" class="dg-link" data-dopenact="${si}|${g.ph}" title="View ${esc(g.lbl)} details for ${esc(g.s.ar||"--")}">${esc(g.s.ar||"--")}</button><span>${esc(g.s.loc.split("/").pop())}</span></div>
+     <div class="dg-col-asg" title="Assigned To: ${esc(asg)}"><b>${esc(asg)}</b></div>
+     <div class="dg-ph"><span class="dg-tag ${g.ph=="sam"?"exp":"inc"}">${esc(g.lbl)}</span></div>
+     <div class="dg-track-w">
+      <div class="dg-track ${stCls}" data-gantt-ts="${g.start}" data-gantt-tp="${g.plan}"${g.end?` data-gantt-te="${g.end}"`:""}>
+       <i style="width:${pct}%"></i>
+       <span>${esc(fmtHrs(Math.min(el,g.plan||el)))} / ${esc(fmtHrs(g.plan))} (${pct}%)</span>
+      </div>
+      <div class="dg-sub"><span>Start: ${esc(fT(g.start))}</span><span>${g.end?"Ended: "+esc(fT(g.end)):"Target: "+esc(fT(g.start+g.plan))}</span><b class="dg-st ${stCls}">${statusTxt}</b></div>
+     </div>
+    </div>`;
+   }).join("");
+   body=`<div class="dcb dg-bd">
+    <div class="dg-top">
+     <div class="dg-ttl">Exposure &amp; Incubation Completion Gantt</div>
+     <div class="dg-fil">${[["all","All",ganttAll.length],["exp","Exposure",expRows.length],["inc","Incubation",incRows.length]].map(([k,l,c])=>`<button type="button" class="dg-fb ${DASH.gf==k?"on":""}" data-dgf="${k}">${l} <i>${c}</i></button>`).join("")}</div>
+    </div>
+    <div class="dg-head"><span>Schedule ID</span><span>Sample ID</span><span>Assigned To</span><span>Phase</span><span>Completion (Elapsed / Total Hours)</span></div>
+    <div class="dg-list">${bars||`<div class="dc-ebox" style="margin:18px auto">No active exposure or incubation tasks.</div>`}</div>
+   </div>`;
+  }else{
+   const incDone=colPending.filter(s=>!(s.inc&&s.inc.skipped)).length;
+   const incSkip=colPending.filter(s=>s.inc&&s.inc.skipped).length;
+   headR=`<span class="dfm-tag">Total Pending: ${colPending.length}</span>`;
+   body=`<div class="dcb dcol-bd">
+    <div class="dcol-sum">
+     <span>Total Samples Pending: <b>${colPending.length}</b></span>
+     <span class="sm2">Incubation Completed: <b>${incDone}</b> · Skipped: <b>${incSkip}</b></span>
+    </div>
+    <div class="tblw dcol-tw"><table class="hxn"><thead><tr><th>Schedule ID</th><th>Sample ID</th><th>Location / Point</th><th>Method</th><th>Previous Step</th><th>Assigned To</th><th>Status</th></tr></thead><tbody>${colPending.map(s=>{const lid=PI(s.loc).loc,pt=s.loc.split("/").pop(),sk=s.inc&&s.inc.skipped,si=sIdx(s);return`<tr data-dopenact="${si}|col" role="button" tabindex="0" title="Click to view Collection details for ${esc(s.ar||"")}"><td><b>${esc(dashSchedLbl(s))}</b></td><td><button type="button" class="dg-link" data-dopenact="${si}|col" title="View Collection details for ${esc(s.ar||"--")}">${esc(s.ar||"--")}</button></td><td>${esc(lid)} <span class="sm2">/ ${esc(pt)}</span></td><td>${esc(s.m||"--")}</td><td>${sk?"Incubation Skipped":s.inc&&s.inc.aend?"Incubated · "+esc(fT(s.inc.aend)):"Incubation Completed"}</td><td>${esc(dashAssigned(s))}</td><td>${sp("Pending")}</td></tr>`}).join("")||`<tr><td colspan="7" class="empty">No samples pending for collection.</td></tr>`}</tbody></table></div>
+   </div>`;
+  }
+  return`<section class="dcard didx-card${DASH.idx!="samp"?" didx-wide":""}"><div class="dch didx-hd"><div class="didx-hl">${sel}</div>${headR}</div>${body}</section>`;
+ };
+ const buildCoaCard=()=>{const m=DASH.mode.coa,d=DASH.dim.coa;return`<section class="dcard"><div class="dch"><span class="dct">${coaCard.title}</span><div class="dcmodes">${[["line","linec","Line Chart"],["bar","barc","Bar Chart"],["pie","piec","Pie Chart"]].map(([k,i,lbl])=>`<button type="button" class="dcm ${m==k?"on":""}" data-dm="coa:${k}" title="${lbl}" aria-label="${lbl}">${ic(i)}</button>`).join("")}</div></div><div class="dcb"><div class="dcf"><div class="dc-top"><div class="seg23"><button type="button" class="${d=="2d"?"on":""}" data-dd="coa:2d">2D</button><button type="button" class="${d=="3d"?"on":""}" data-dd="coa:3d">3D</button></div></div><div class="dc-svgw">${dashChartSvg("coa",m,d,coaCard.series,coaCard.y,coaCard.leg)}</div></div></div></section>`};
+ const sipAll=cycles().filter(c=>c.uns?UNSIP.includes(c.st):SIPT.includes(c.st));
+ const sipRank=c=>c.st=="Due Date Crossed"?0:c.st=="Due Date"?1:c.st=="Tolerance"?2:3;
+ const sipSorted=[...sipAll].sort((a,b)=>(sipRank(a)-sipRank(b))||(a.due<b.due?-1:a.due>b.due?1:a.id<b.id?-1:1));
+ const sipDue=sipAll.filter(c=>!c.uns&&c.st=="Due Date").length;
+ const sipTol=sipAll.filter(c=>!c.uns&&c.st=="Tolerance").length;
+ const sipCross=sipAll.filter(c=>!c.uns&&c.st=="Due Date Crossed").length;
+ const sipUns=sipAll.filter(c=>c.uns).length;
+ const sipTabOf=c=>c.uns?4:c.st=="Due Date"?1:c.st=="Tolerance"?2:3;
+ const showSip=!q||"schedule in process details".includes(q)||sipSorted.some(c=>(c.id+"/"+c.no+" "+c.name+" "+c.st+" "+(c.uns?"Unscheduled Monitoring":"")).toLowerCase().includes(q));
+ const buildSipCard=()=>{
+  const kpis=[
+   {lbl:"Due Date Crossed",v:sipCross,tab:3,cls:"cr"},
+   {lbl:"Due Date",v:sipDue,tab:1,cls:"du"},
+   {lbl:"Tolerance",v:sipTol,tab:2,cls:"tl"}
+  ].concat(sipUns?[{lbl:"Unscheduled Monitoring",v:sipUns,tab:4,cls:"un"}]:[]);
+  return`<section class="dcard dsip-card">
+   <div class="dch dfm-hd">
+    <div class="dfm-hl"><span class="dct">SCHEDULE IN PROCESS DETAILS</span><span class="dfm-tag">${sipSorted.length} Active Cycle${sipSorted.length==1?"":"s"}</span></div>
+    <button type="button" class="btn sm o" data-dnav="sip:0">Open Schedule In Process →</button>
+   </div>
+   <div class="dcb dsip-bd">
+    <div class="dsip-kpis">${kpis.map(k=>`<button type="button" class="dsip-kpi ${k.cls}" data-dnav="sip:${k.tab}" title="Open Schedule In Process › ${esc(k.lbl)}"><span class="dsip-kv">${k.v}</span><span class="dsip-kl">${esc(k.lbl)}</span></button>`).join("")}</div>
+    <div class="tblw dsip-tw"><table class="hxn dsip-tbl"><thead><tr><th>Schedule ID</th><th>Schedule Name</th><th>Frequency</th><th>Due Date</th><th>Locations</th><th>Points</th><th>Status</th></tr></thead><tbody>${sipSorted.map(c=>`<tr data-sipopen="${esc(c.id)}|${esc(c.due)}|${sipTabOf(c)}" role="button" tabindex="0" title="Open ${esc(c.id+"/"+c.no)} in Schedule In Process"><td><b>${esc(c.id+"/"+c.no)}</b></td><td>${esc(c.name)}</td><td>${esc(c.freq||"--")}</td><td>${D(c.due)}</td><td>${c.locs}</td><td>${c.sps}</td><td>${sp(c.st)}${c.uns?` <span class="sm2">(Unscheduled)</span>`:""}</td></tr>`).join("")||`<tr><td colspan="7" class="empty">No schedules currently in process.</td></tr>`}</tbody></table></div>
+   </div>
+  </section>`;
+ };
+ const showFm=!q||"location floor map".includes(q)||locs.some(l=>(l.id+" "+l.b+" "+l.dept+" "+l.r).toLowerCase().includes(q));
+ const buildFmCard=()=>{
+  if(!locs.length)return`<section class="dcard dfm-card"><div class="dch"><span class="dct">LOCATION FLOOR MAP</span></div><div class="dcb"><div class="dc-ebox">No monitoring locations configured yet.</div></div></section>`;
+  const lhAll=typeof lhRows=="function"?lhRows():[],lhR=lhAll.find(r=>r.l.id==selLoc.id);
+  const pts=selLoc.pts||[],n=pts.length,cols=Math.ceil(Math.sqrt(n||1)),rows=Math.ceil((n||1)/cols);
+  const k=t=>"s-"+(LHFC[t]||"mu"),rmSt=lhR?lhR.st:"Not Scheduled";
+  const hasCfg=pts.some(p=>p.pos);
+  const ptInf=pts.map((p,i)=>{const st=lhR?lhPtSt(lhR,selLoc.id+"/"+p.sp):"Not Scheduled";const x=p.pos?p.pos.x:+((i%cols+.5)/cols*100).toFixed(1),y=p.pos?p.pos.y:+((Math.floor(i/cols)+.5)/rows*100).toFixed(1);return{p,i,st,cls:k(st),x,y}});
+  const pins=ptInf.map(o=>`<span class="fpn ${o.cls}" style="left:${o.x}%;top:${o.y}%" title="${esc(o.p.sp)} – ${esc(o.st)}"><i>${o.i+1}</i><span>${esc(o.p.sp)}</span></span>`).join("");
+  const legend=`<div class="fpl dfm-leg">${["Overdue","Due","Up to Date","Scheduled","Not Scheduled"].map(t=>`<span class="${k(t)}"><i></i>${t}</span>`).join("")}</div>`;
+  return`<section class="dcard dfm-card">
+   <div class="dch dfm-hd">
+    <div class="dfm-hl"><span class="dct">LOCATION FLOOR MAP</span><span class="dfm-tag">${n} Sampling Point${n==1?"":"s"}</span></div>
+    <div class="dfm-ctl">
+     <label for="dfm_sel" class="dfm-lbl">Location</label>
+     <select id="dfm_sel" class="i dfm-sel">${locs.map(l=>`<option value="${esc(l.id)}" ${l.id==selLoc.id?"selected":""}>${esc(l.id)} – ${esc(l.r)}</option>`).join("")}</select>
+     <button type="button" class="btn sm o" data-openloc="${esc(selLoc.id)}">Open Location →</button>
+    </div>
+   </div>
+   <div class="dcb dfm-bd">
+    <div class="dfm-meta">
+     <div><b>${esc(selLoc.id)}</b> · ${esc(selLoc.b)} › ${esc(selLoc.dept)} › <b>${esc(selLoc.r)}</b></div>
+     <div class="dfm-mr">${sp(selLoc.st)}${hasCfg?`<span class="dfm-cfg">Custom layout configured</span>`:""}</div>
+    </div>
+    ${legend}
+    <div class="dfm-grid">
+     <div class="fri ${k(rmSt)} dfm-room" style="min-height:${Math.max(290,rows*112)}px" data-openloc="${esc(selLoc.id)}" role="button" tabindex="0" title="Click to open ${esc(selLoc.id)} in Monitoring Location" aria-label="Open floor map for ${esc(selLoc.id)} in Monitoring Location">
+      ${pins||`<div class="dfm-empty">No sampling points configured for this location.</div>`}
+      <span class="fre"></span><span>Entrance</span>
+      <span class="dfm-cta">${ic("map")} Click to open Monitoring Location</span>
+     </div>
+     <div class="dfm-side">
+      <div class="tblw fpz"><table class="hxn"><thead><tr><th style="width:36px">#</th><th>Sampling Point</th><th>Grade/ISO</th><th>Status</th></tr></thead><tbody>${ptInf.map(o=>`<tr data-openloc="${esc(selLoc.id)}" style="cursor:pointer" title="Open ${esc(selLoc.id)} in Monitoring Location"><td>${o.i+1}</td><td><b>${esc(o.p.sp)}</b></td><td>${esc(o.p.g||"--")}</td><td>${lhPb(o.st)}</td></tr>`).join("")||`<tr><td colspan="4" class="empty">No sampling points</td></tr>`}</tbody></table></div>
+     </div>
+    </div>
+   </div>
+  </section>`;
+ };
  $("#pg").innerHTML=`<div class="pt"><h1>Dashboard</h1><div class="pb"><button type="button" class="dtb-ic rd ${DASH.so?"on":""}" id="ds_t" title="Search dashboard reports" aria-label="Search dashboard reports">${ic("search")}</button><button type="button" class="dtb-ic sq ${DASH.one?"on":""}" id="dg_t" title="${DASH.one?"Switch to 2-column grid":"Switch to 1-column view"}" aria-label="Toggle report layout">${ic("grid")}</button></div></div>
  ${DASH.so?`<div class="d-srch"><div class="sw">${ic("search")}<input id="ds_q" placeholder="Filter dashboard reports..." value="${esc(DASH.q)}"></div><button type="button" class="btn o sm" id="ds_c">Clear</button></div>`:""}
- <div class="dgrid ${DASH.one?"one":""}">${shown.length?shown.map(c=>{const m=DASH.mode[c.id],d=DASH.dim[c.id];return`<section class="dcard"><div class="dch"><span class="dct">${c.title}</span><div class="dcmodes">${[["line","linec","Line Chart"],["bar","barc","Bar Chart"],["pie","piec","Pie Chart"]].map(([k,i,lbl])=>`<button type="button" class="dcm ${m==k?"on":""}" data-dm="${c.id}:${k}" title="${lbl}" aria-label="${lbl}">${ic(i)}</button>`).join("")}</div></div><div class="dcb"><div class="dcf"><div class="dc-top"><div class="seg23"><button type="button" class="${d=="2d"?"on":""}" data-dd="${c.id}:2d">2D</button><button type="button" class="${d=="3d"?"on":""}" data-dd="${c.id}:3d">3D</button></div></div><div class="dc-svgw">${dashChartSvg(c.id,m,d,c.series,c.y,c.leg)}</div></div></div></section>`}).join(""):`<div class="dc-ebox" style="grid-column:1/-1">No matching dashboard reports.</div>`}</div>`;
+ <div class="dgrid ${DASH.one?"one":""}">${(showIdx||showCoa||showSip||showFm)?(showIdx?buildIdxCard():"")+(showCoa?buildCoaCard():"")+(showSip?buildSipCard():"")+(showFm?buildFmCard():""):`<div class="dc-ebox" style="grid-column:1/-1">No matching dashboard reports.</div>`}</div>`;
  $("#ds_t").onclick=()=>{DASH.so=!DASH.so;if(!DASH.so)DASH.q="";render();if(DASH.so){const el=$("#ds_q");if(el)el.focus()}};
  $("#dg_t").onclick=()=>{DASH.one=!DASH.one;render()};
  if(DASH.so){const el=$("#ds_q");el.oninput=e=>{DASH.q=e.target.value;const pos=e.target.selectionStart;render();const q2=$("#ds_q");if(q2){q2.focus();q2.setSelectionRange(pos,pos)}};$("#ds_c").onclick=()=>{DASH.q="";DASH.so=false;render()}}
+ const idxSel=$("#didx_sel");if(idxSel)idxSel.onchange=()=>{DASH.idx=idxSel.value;if(DASH.idx!="samp")DASH.duePop=false;render()};
+ document.querySelectorAll("[data-dgf]").forEach(b=>b.onclick=()=>{DASH.gf=b.dataset.dgf;render()});
  document.querySelectorAll("[data-dm]").forEach(b=>b.onclick=()=>{const[id,m]=b.dataset.dm.split(":");DASH.mode[id]=m;render()});
  document.querySelectorAll("[data-dd]").forEach(b=>b.onclick=()=>{const[id,d]=b.dataset.dd.split(":");DASH.dim[id]=d;render()});
  document.querySelectorAll("[data-dref]").forEach(b=>b.onclick=()=>{toast("Report data refreshed");render()});
+ document.querySelectorAll("[data-dact]").forEach(el=>{
+  const fn=()=>{if(el.dataset.dact=="due"){DASH.duePop=true;render();const pb=$("#ddue_pop_btn");if(pb)pb.scrollIntoView({behavior:"smooth",block:"nearest"})}};
+  el.onclick=fn;
+  el.onkeydown=e=>{if(e.key=="Enter"||e.key==" "){e.preventDefault();fn()}};
+ });
+ const dpBtn=$("#ddue_pop_btn");if(dpBtn)dpBtn.onclick=()=>openDueDetailsModal("due");
+ const dpX=$("#ddue_pop_x");if(dpX)dpX.onclick=()=>{DASH.duePop=false;render()};
+ document.querySelectorAll("[data-dopenact]").forEach(el=>{
+  const fn=e=>{if(e)e.stopPropagation();const[idx,ph]=el.dataset.dopenact.split("|"),s=db.samples[+idx];if(s)openAct(s,ph,true)};
+  el.onclick=fn;
+  el.onkeydown=e=>{if(e.key=="Enter"||e.key==" "){e.preventDefault();fn(e)}};
+ });
+ document.querySelectorAll("[data-dnav]").forEach(el=>{
+  const navFn=()=>{const[r,t]=el.dataset.dnav.split(":");goTab(r,+t)};
+  el.onclick=navFn;
+  el.onkeydown=e=>{if(e.key=="Enter"||e.key==" "){e.preventDefault();navFn()}};
+ });
+ document.querySelectorAll("[data-sipopen]").forEach(el=>{
+  const openSip=()=>{const[id,due,tab]=el.dataset.sipopen.split("|");goTab("sip",+tab);const f=cycles().find(z=>z.id==id&&z.due==due);if(f)cycDetail(f)};
+  el.onclick=openSip;
+  el.onkeydown=e=>{if(e.key=="Enter"||e.key==" "){e.preventDefault();openSip()}};
+ });
+ const fmSel=$("#dfm_sel");if(fmSel)fmSel.onchange=()=>{DASH.loc=fmSel.value;render()};
+ document.querySelectorAll("[data-openloc]").forEach(el=>{
+  const openFn=()=>{const id=el.dataset.openloc;if(!db.locs.some(l=>l.id==id))return;SV={id:"",edit:false};RD=null;LV={id,edit:false};route="loc";isNew=false;ui={tab:0,q:"",rev:false};try{history.replaceState(null,"","#loc")}catch(e){try{location.hash="loc"}catch(e2){}}render()};
+  el.onclick=openFn;
+  if(el.getAttribute("role")=="button")el.onkeydown=e=>{if(e.key=="Enter"||e.key==" "){e.preventDefault();openFn()}};
+ });
 };
 /* Grade: name, ID, description, one acceptance limit */
 PAGES.grade=()=>isNew?gradeForm():list({title:"Grade/ISO",btn:["New Grade/ISO","grade"],tabs:ST4,key:g=>g.st,cols:["Grade/ISO Name","Grade/ISO ID","Created On","Status"],data:db.grades,row:g=>[`<b>${g.n}</b>`,g.id,g.c,sp(g.st)],click:g=>g.st=="Pending Approval"?approve(g):modal(g.n,kv([["Grade/ISO ID",g.id],["Status",sp(g.st)]]),[])});
 function gradeForm(){$("#pg").innerHTML=`<h1 class="ttl">Grade/ISO</h1><div class="sec"><h2>Grade/ISO Details</h2></div>${fld("Grade/ISO Name",`<input class="i" id="gn" maxlength="250" placeholder="Enter Grade/ISO Name (max 250 characters)">`)}${fld("Grade/ISO ID",`<input class="i" id="gi" maxlength="50" placeholder="Enter Grade/ISO ID (max 50 characters)">`)}
 <div class="acts"><button class="btn g" id="cn">Cancel</button><button class="btn" id="sv">Create Grade/ISO</button></div>`;
-$("#cn").onclick=()=>go("grade");$("#sv").onclick=()=>{const n=$("#gn").value.trim(),i=$("#gi").value.trim();if(!n||!i)return toast("Grade/ISO name and ID are required");if(db.grades.some(g=>g.st!="Reverted"&&(g.n.toLowerCase()==n.toLowerCase()||g.id.toLowerCase()==i.toLowerCase())))return toast("Grade/ISO name / ID already exists");
-db.grades.push({n,id:i,st:"Pending Approval",c:fmt()});aud("Setup","Created Grade/ISO "+n);toast("Grade/ISO created – pending approval");go("grade")}}
+$("#cn").onclick=()=>go("grade");$("#sv").onclick=()=>{clearFErrs($("#pg"));const gn=$("#gn"),gi=$("#gi"),n=gn.value.trim(),i=gi.value.trim();let ok=true;
+if(!n){setFErr(gn,"Please enter Grade/ISO Name (max 250 chars, alphanumeric/special chars).");ok=false}
+else if(db.grades.some(g=>g.st!="Reverted"&&g.n.toLowerCase()==n.toLowerCase())){setFErr(gn,"Grade/ISO Name already exists.");ok=false}
+if(!i){setFErr(gi,"Please enter Grade/ISO ID (max 50 chars, alphanumeric/special chars).");ok=false}
+else if(db.grades.some(g=>g.st!="Reverted"&&g.id.toLowerCase()==i.toLowerCase())){setFErr(gi,"Grade/ISO ID already exists.");ok=false}
+if(!ok)return focusFirstErr($("#pg"));
+askConfirm({title:"Electronic Signature",msg:`Create Grade/ISO <b>${esc(n)}</b> (${esc(i)})?`,ok:()=>{db.grades.push({n,id:i,st:"Pending Approval",c:fmt()});aud("Setup","Created Grade/ISO "+n);toast("Grade/ISO <b>"+esc(n)+"</b> has been created.");go("grade")}})}}
 /* Location: Site > Building > Department > Room, sampling points, methods per point */
 let METH=["Air Sampling","Compressed Air","Finger Dab","MD8 Air Sampler","Machine Swab","Particle Count","Petri Air Sampler","Settle Plate","Surface Monitoring"];const ADD="+ Add new method…";
 const SCOPE=["Air","Surfaces","Water","Compressed gases","Personnel","Raw materials","Finished products"],DS=["EM-DS-001 Air Sampling","EM-DS-002 Surface Sampling","EM-DS-003 Personnel Monitoring","EM-DS-004 Water Sampling"],LIM=["Alert Limit","Action Limit","Alert & Action","Qualitative"];
@@ -365,11 +594,11 @@ function saveLocEdit(l,out){const rem=[];l.pts.forEach(p=>{const n=out.find(o=>o
   db.scheds.forEach(sc=>{let ch=0;(sc.items||[]).forEach(it=>{if(!it.del&&rem.some(r=>r.pid==it.loc&&r.m==it.m)){it.del=true;it.dis=true;ch=1}});if(ch){sc.locs=[...new Set(sc.items.filter(i=>!i.del).map(i=>i.loc))];sc.next=db.samples.filter(x=>x.sch==sc.id&&x.stage=="Due").map(x=>x.due).sort()[0]||""}});
   l.pts=out.map(({o,...p})=>({...p,m:p.methods.map(x=>x.m).join(", ")}));l.la=fmt();
   aud("Setup","Edited monitoring location "+l.id+" – "+out.length+" sampling point(s) now; deleted "+pts.length+" point(s), "+mo.length+" method(s); "+imp.length+" pending schedule task(s) removed");
-  toast("Monitoring location "+l.id+" updated"+(imp.length?" – "+imp.length+" pending task(s) removed from current schedules":""));LV={id:l.id,edit:false};render()};
- if(!rem.length)return apply();
+  toast("Monitoring Location <b>"+esc(l.id)+"</b> has been updated."+(imp.length?" "+imp.length+" pending task(s) removed from current schedules.":""));LV={id:l.id,edit:false};render()};
+ if(!rem.length)return askConfirm({title:"Electronic Signature",msg:"Save changes to Monitoring Location <b>"+esc(l.id)+"</b>?",ok:apply});
  let msg="Confirm changes to <b>"+esc(l.id)+"</b>.";if(pts.length)msg+="<br>Sampling point(s) deleted: <b>"+pts.map(esc).join(", ")+"</b>";if(mo.length)msg+="<br>Method(s) deleted: <b>"+mo.map(esc).join(", ")+"</b>";
  msg+='<span class="cfs">Applies to schedules generated from now on. '+(imp.length?imp.length+" not-yet-submitted task(s) in "+Object.keys(g).length+" current cycle(s) lose these sampling point IDs: "+Object.entries(g).map(([k,v])=>"<b>"+esc(k)+"</b> – "+v.map(esc).join("; ")).join(" · ")+". ":"No current schedule cycle is affected. ")+(sub.length?sub.length+" already submitted / closed task(s) stay unchanged.":"")+"</span>";
- askConfirm({title:"Confirm Deletion",msg,ok:apply})}
+ askConfirm({title:"Electronic Signature",msg,ok:apply})}
 function locForm(ed){const act=db.grades.filter(g=>g.st=="Active").map(g=>g.n),I=IN(),ss=SS[ind];
 $("#pg").innerHTML=`<h1 class="ttl">Monitoring Location</h1>${ed?`<div class="flow"><b>Deleting a sampling point or method applies only to schedules generated from now on.</b> Tasks already submitted are not affected; tasks not yet submitted in current cycles lose the deleted sampling point IDs.</div>`:""}<div class="sec"><h2>Location Details</h2><button type="button" class="btn o" id="fm" disabled title="Add sampling points to enable the floor map">${ic("map")} Floor Map</button></div>${fld("Site Name",`<input class="i" readonly value="Lab Iconics">`)}${fld("Building / Block Name(ID)",`<select class="i" id="lb">${opts(Object.keys(BL),"Select Building")}</select>`)}${fld("Department",`<select class="i" id="ld">${opts(DEPT,"Select Department")}</select>`)}${fld("Room Name(ID)",`<select class="i" id="lr">${opts([],"Select Room")}</select>`)}
 <div class="sec"><h2>Sampling Points</h2></div><div class="f"><label>No. of Sampling Points</label><input class="i n" type="number" min="1" max="50" id="ln" value="1"><button class="btn" style="margin-left:10px;flex:none" id="ad">Add</button></div>
@@ -413,17 +642,37 @@ $("#gb").addEventListener("change",e=>{if(e.target.classList.contains("ltsel"))a
 $("#gb").addEventListener("input",e=>{if(e.target.classList.contains("tg-in")&&e.target.value.includes(","))addTags(e.target,false)});
 $("#gb").addEventListener("keydown",e=>{const t=e.target;if(!t.classList.contains("tg-in"))return;if(e.key==","||e.key=="Enter"){e.preventDefault();addTags(t,true)}else if(e.key=="Backspace"&&!t.value){const c=t.parentElement.querySelectorAll(".chip");if(c.length)c[c.length-1].remove()}});
 $("#gb").addEventListener("focusout",e=>{if(e.target.classList.contains("tg-in"))addTags(e.target,true)});
-$("#gb").onchange=e=>{const t=e.target;if(!t.classList.contains("msel")||t.value!=ADD)return;t.value="";modal("Add Monitoring Method",fld("Method Name",`<input class="i" id="nm" maxlength="100" placeholder="Enter monitoring method name">`),[{t:"Add",f:o=>{const nm=o.querySelector("#nm").value.trim();if(!nm){toast("Enter a method name");return false}const ex=METH.find(x=>x.toLowerCase()==nm.toLowerCase()),use=ex||nm;if(!ex){METH.push(nm);METH.sort((a,b)=>a.localeCompare(b));aud("Setup","Added monitoring method "+nm)}
+$("#gb").onchange=e=>{const t=e.target;if(!t.classList.contains("msel")||t.value!=ADD)return;t.value="";modal("Add Monitoring Method",fld("Method Name",`<input class="i" id="nm" maxlength="100" placeholder="Enter monitoring method name">`),[{t:"Add",f:o=>{clearFErrs(o);const ne=o.querySelector("#nm"),nm=ne.value.trim();if(!nm){setFErr(ne,"Please enter Monitoring Method Name (max 100 chars).");focusFirstErr(o);return false}const ex=METH.find(x=>x.toLowerCase()==nm.toLowerCase()),use=ex||nm;if(!ex){METH.push(nm);METH.sort((a,b)=>a.localeCompare(b));aud("Setup","Added monitoring method "+nm)}
  document.querySelectorAll("#gb .msel").forEach(x=>{const v=x.value;x.innerHTML=opts([...METH,ADD],"Select Monitoring Method");x.value=v});t.value=use;toast(ex?"Method already exists – selected":"Monitoring method added")}}])};
 $("#lb").onchange=e=>$("#lr").innerHTML=opts(BL[e.target.value]||[],"Select Room");$("#ad").onclick=()=>{const want=Math.max(1,Math.min(50,+$("#ln").value||1)),have=$("#gb").querySelectorAll("tr.ptr").length;if(want>have)rowsH(want-have,true);else if(want<have){toast("Use Delete on a sampling point row to remove it");renum()}};$("#cn").onclick=()=>{if(ed){LV.edit=false;render()}else go("loc")};
-$("#sv").onclick=()=>{document.querySelectorAll("#gb .tg-in").forEach(i=>addTags(i,true));const b=$("#lb").value,d=$("#ld").value,r=$("#lr").value;if(!b||!d||!r)return toast("Select building, department and room");const pts=[...$("#gb").querySelectorAll("tr.ptr")],ids=[],out=[];
-for(const tr of pts){const f=[...tr.querySelectorAll("input,select")],n=tr.cells[0].textContent;if(f.slice(0,4).some(x=>!x.value.trim()))return toast("Row "+n+": fill sampling point ID, classification, scope and datasheet");
- const ms=grp(tr).map(m=>[...m.querySelectorAll("select")].map(x=>x.value));if(!ms.length||ms.some(m=>m.some(x=>!x)))return toast("Row "+n+": complete every method (method, sampling state, limit type)");if(new Set(ms.map(m=>m[0])).size<ms.length)return toast("Row "+n+": the same monitoring method is added more than once");const mr=grp(tr),md=[];for(let k=0;k<mr.length;k++){const orig=ed&&tr.dataset.o&&(ed.pts.find(p=>p.sp==tr.dataset.o)||{methods:[]}).methods.find(x=>x.m==mr[k].dataset.o),d=orig&&!orig.limits&&!orig.pass&&orig.m==ms[k][0]&&orig.lt==ms[k][2]?{v:{}}:readDet(mr[k],ms[k][2]);if(d.err)return toast("Row "+n+", method "+(k+1)+" – "+d.err);md.push(d.v)}
-  ids.push(f[0].value.trim());out.push({o:tr.dataset.o||"",...(FM[f[0].value.trim()]?{pos:FM[f[0].value.trim()]}:{}),sp:f[0].value.trim(),g:f[1].value,scope:f[2].value,ds:f[3].value,d:f[4].value.trim(),methods:ms.map((m,k)=>({m:m[0],ss:m[1],lt:m[2],...md[k]}))})}
-if(new Set(ids.map(x=>x.toLowerCase())).size<ids.length)return toast("Sampling Point IDs must be unique");if(ed)return saveLocEdit(ed,out);const id=`${code(b)}/${code(d)}/${code(r)}`;if(db.locs.some(l=>l.id==id))return toast("Monitoring location already exists: "+id);
-db.locs.push({id,b,dept:d,r,pts:out.map(o=>({...o,m:o.methods.map(x=>x.m).join(", ")})),st:"Pending Approval",c:fmt(),la:""});aud("Setup","Created monitoring location "+id+" with "+out.length+" sampling point(s)");toast("Monitoring location "+id+" created – pending approval");go("loc")}}
+$("#sv").onclick=()=>{clearFErrs($("#pg"));document.querySelectorAll("#gb .tg-in").forEach(i=>addTags(i,true));const lb=$("#lb"),ld=$("#ld"),lr=$("#lr"),b=lb.value,d=ld.value,r=lr.value;let ok=true;
+if(!b){setFErr(lb,"Please select Building / Block Name(ID).");ok=false}
+if(!d){setFErr(ld,"Please select Department.");ok=false}
+if(!r){setFErr(lr,"Please select Room Name(ID).");ok=false}
+const pts=[...$("#gb").querySelectorAll("tr.ptr")],ids=[],out=[];
+for(const tr of pts){const f=[...tr.querySelectorAll("input,select")],n=tr.cells[0].textContent,lbls=["Sampling Point ID","Grade/ISO","Monitoring Scope","Datasheet"];
+ for(let j=0;j<4;j++){if(!f[j].value.trim()){setFErr(f[j],"Please "+(j===0?"enter ":"select ")+lbls[j]+".");ok=false}}
+ const mr=grp(tr),ms=mr.map(m=>[...m.querySelectorAll("select")].map(x=>x.value)),seenM=new Set(),md=[];
+ for(let k=0;k<mr.length;k++){
+  const sels=[...mr[k].querySelectorAll("select")],ml=["Monitoring Method","Sampling State","Limit Type"];
+  for(let j=0;j<3;j++){if(!ms[k][j]){setFErr(sels[j],"Please select "+ml[j]+".");ok=false}}
+  if(ms[k][0]&&seenM.has(ms[k][0])){setFErr(sels[0],"Duplicate monitoring method in row "+n+".");ok=false}
+  if(ms[k][0])seenM.add(ms[k][0]);
+  if(ms[k].every(Boolean)){
+   const orig=ed&&tr.dataset.o&&(ed.pts.find(p=>p.sp==tr.dataset.o)||{methods:[]}).methods.find(x=>x.m==mr[k].dataset.o),det=orig&&!orig.limits&&!orig.pass&&orig.m==ms[k][0]&&orig.lt==ms[k][2]?{v:{}}:readDet(mr[k],ms[k][2]);
+   if(det.err){setBlkErr(mr[k].nextElementSibling||mr[k],det.err);ok=false}
+   md.push(det.v||{});
+  }else md.push({});
+ }
+ const pidV=f[0].value.trim();
+ if(pidV&&ids.some(x=>x.toLowerCase()==pidV.toLowerCase())){setFErr(f[0],"Sampling Point ID must be unique.");ok=false}
+ ids.push(pidV);
+ out.push({o:tr.dataset.o||"",...(FM[pidV]?{pos:FM[pidV]}:{}),sp:pidV,g:f[1].value,scope:f[2].value,ds:f[3].value,d:f[4].value.trim(),methods:ms.map((m,k)=>({m:m[0],ss:m[1],lt:m[2],...md[k]}))})}
+if(!ok)return focusFirstErr($("#pg"));
+if(ed)return saveLocEdit(ed,out);const id=`${code(b)}/${code(d)}/${code(r)}`;if(db.locs.some(l=>l.id==id)){setFErr(lr,"Monitoring location already exists: "+id);return focusFirstErr($("#pg"))}
+askConfirm({title:"Electronic Signature",msg:`Create Monitoring Location <b>${esc(id)}</b> with ${out.length} sampling point(s)?`,ok:()=>{db.locs.push({id,b,dept:d,r,pts:out.map(o=>({...o,m:o.methods.map(x=>x.m).join(", ")})),st:"Pending Approval",c:fmt(),la:""});aud("Setup","Created monitoring location "+id+" with "+out.length+" sampling point(s)");toast("Monitoring Location <b>"+esc(id)+"</b> has been created.");go("loc")}})}}
 /* Schedule: pick active points, frequency, first due date */
-PAGES.sched=()=>isNew?schedForm():SV.id?(SV.edit?schedForm(db.scheds.find(x=>x.id==SV.id)):schedView(db.scheds.find(x=>x.id==SV.id))):list({click:x=>{SV={id:x.id,edit:false};render()},title:"Monitoring Schedule",btn:["New Schedule","sched"],tabs:["All","Active","On Hold","Disabled"],key:s=>s.st=="Terminated"?"Disabled":s.st,cols:["Schedule ID","Schedule Name","Sampling Points","Frequency","Tolerance","Next Due","Status","Action"],data:db.scheds.filter(s=>!s.uns),row:s=>{const off=s.st=="Disabled"||s.st=="Terminated";return[`<b>${s.id}</b>`,esc(s.name||"--"),s.locs.length,"Every "+s.freq,(s.tol??0)+" Days",off?"--":D(s.next),sp(off?"Disabled":s.st)+(s.reason?` <span class="sm2">(${esc(s.reason)})</span>`:""),off?"--":(s.st=="Active"?btn("hold","Hold","rd"):btn("rel","Release"))]},empty:"No schedules"});
+PAGES.sched=()=>isNew?schedForm():SV.id?(SV.edit?schedForm(db.scheds.find(x=>x.id==SV.id)):schedView(db.scheds.find(x=>x.id==SV.id))):list({click:x=>{SV={id:x.id,edit:false};render()},title:"Monitoring Schedule",btn:["New Schedule","sched"],tabs:["All","Active","On Hold","Disabled"],key:s=>s.st=="Terminated"?"Disabled":s.st,cols:["Schedule ID","Schedule Name","Sampling Points","Frequency","Tolerance","Next Due","Status","Action"],data:db.scheds.filter(s=>!s.uns),row:s=>{const off=s.st=="Disabled"||s.st=="Terminated";return[`<b>${s.id}</b>`,esc(s.name||"--"),s.locs.length,"Every "+s.freq,(s.tol??0)+" Days",off?"--":D(s.next),sp(off?"Disabled":s.st)+(!off&&s.reason?` <span class="sm2">(${esc(s.reason)})</span>`:""),off?`<button class="btn sm rd" disabled title="Schedule is disabled">Hold</button>`:(s.st=="Active"?btn("hold","Hold","rd"):btn("rel","Release"))]},empty:"No schedules"});
 function schedView(sc){const off=sc.st=="Disabled"||sc.st=="Terminated",typ=sc.fu=="Days"&&sc.fn==1?"Daily":sc.fu=="Days"&&sc.fn==7?"Weekly":sc.fu=="Months"&&sc.fn==1?"Monthly":sc.fu=="Years"&&sc.fn==1?"Yearly":"Custom",
 starts=sc.items.filter(i=>!i.del).map(i=>i.due).sort(),ends=sc.items.filter(i=>!i.del).map(i=>i.end).filter(Boolean).sort(),pg=pid=>{const l=db.locs.find(z=>pid.startsWith(z.id+"/")),p=l&&l.pts.find(q=>l.id+"/"+q.sp==pid);return p?p.g:"--"},
 nextOf=i=>{const d=db.samples.filter(x=>x.sch==sc.id&&x.loc==i.loc&&x.m==i.m&&x.stage=="Due").map(x=>x.due).sort()[0];return d?D(d):"--"},
@@ -447,23 +696,25 @@ const nx=()=>{const n=+$("#sq").value,u=$("#su").value;$("#lg").querySelectorAll
 const sync=()=>{$("#lg").querySelectorAll("tbody[data-p]").forEach(t=>{const on=t.querySelector(".pk").checked;t.querySelectorAll(".spr").forEach(r=>{const m=r.querySelector(".mk"),lkd=!!r.dataset.locked;m.disabled=!on||lkd;r.classList.toggle("dis",!on||!m.checked);const dd=r.querySelector(".dd"),en=r.querySelector(".ed");if(dd)dd.disabled=!on||!m.checked||lkd;if(en)en.disabled=!on||!m.checked})})};
 if(ed){$("#su").value=ed.fu;$("#lg").innerHTML=added.map(l=>blk(l,ed.items.filter(i=>!i.del&&i.loc.startsWith(l.id+"/")))).join("");sync();nx()}
 $("#al").onclick=()=>{const L=avail();if(!L.length)return toast(db.locs.some(l=>l.st=="Active")?"All active monitoring locations are already added":"No active monitoring locations available");
-modal("Add Monitoring Location",`<table><thead><tr><th style="width:36px"></th><th>Monitoring Location ID</th><th>Building/Block</th><th>Department</th><th>Room</th><th>No. of Sampling Points</th></tr></thead><tbody>${L.map(l=>`<tr><td><input type="checkbox" class="lk" data-id="${esc(l.id)}"></td><td>${lk(l.id)}</td><td>${esc(l.b)}</td><td>${esc(l.dept)}</td><td>${esc(l.r)}</td><td>${l.pts.length}</td></tr>`).join("")}</tbody></table>`,[{t:"Add",f:o=>{const ids=[...o.querySelectorAll(".lk:checked")].map(c=>c.dataset.id);if(!ids.length){toast("Select at least one monitoring location");return false}
+modal("Add Monitoring Location",`<div id="ml_blk"><table><thead><tr><th style="width:36px"></th><th>Monitoring Location ID</th><th>Building/Block</th><th>Department</th><th>Room</th><th>No. of Sampling Points</th></tr></thead><tbody>${L.map(l=>`<tr><td><input type="checkbox" class="lk" data-id="${esc(l.id)}"></td><td>${lk(l.id)}</td><td>${esc(l.b)}</td><td>${esc(l.dept)}</td><td>${esc(l.r)}</td><td>${l.pts.length}</td></tr>`).join("")}</tbody></table></div>`,[{t:"Add",f:o=>{clearFErrs(o);const ids=[...o.querySelectorAll(".lk:checked")].map(c=>c.dataset.id);if(!ids.length){setBlkErr(o.querySelector("#ml_blk"),"Please select at least one Monitoring Location.");focusFirstErr(o);return false}
 if(!added.length)$("#lg").innerHTML="";ids.forEach(id=>{const l=db.locs.find(x=>x.id==id);added.push(l);$("#lg").insertAdjacentHTML("beforeend",blk(l))});sync();nx()}}]);document.querySelector(".md").style.width="min(960px,96vw)"};
 $("#lg").onchange=e=>{const c=e.target.classList;if(c.contains("pk")||c.contains("mk"))sync();if(c.contains("dd")||c.contains("ed"))nx()};$("#sq").oninput=nx;$("#su").onchange=nx;
 $("#lg").onclick=e=>{if(e.target.classList.contains("prm")){const t=e.target.closest("tbody[data-p]");if(!t)return;if(t.querySelector("[data-locked]"))return toast("Cannot remove sampling point – one or more methods are already submitted for sampling");const b=t.closest(".lb");t.remove();if(!b.querySelector("tbody[data-p]")){const i=added.findIndex(a=>a.id==b.dataset.l);if(i>=0)added.splice(i,1);b.remove()}if(!added.length)$("#lg").innerHTML='<div class="nr">No records available.</div>';toast("Sampling point removed – click Save Changes to apply");return}if(!e.target.classList.contains("lrm"))return;const b=e.target.closest(".lb");if(b.querySelector("[data-locked]"))return toast("Cannot remove location – one or more methods are already submitted for sampling. Remove unsubmitted sampling points instead.");const i=added.findIndex(a=>a.id==b.dataset.l);if(i>=0)added.splice(i,1);b.remove();if(!added.length)$("#lg").innerHTML='<div class="nr">No records available.</div>'};
 $("#cn").onclick=()=>{if(ed){SV.edit=false;render()}else go("sched")};
-const saveEdit=()=>{if(!added.length)return toast("Add at least one monitoring location");
-const keep=[],nw=[],pts=Object.fromEntries(added.flatMap(pointsOf).map(p=>[p.id,p])),origMap=new Map(ed.items.filter(i=>!i.del).map(i=>[i.loc+"|"+i.m,i]));let resched=0;
+const saveEdit=()=>{clearFErrs($("#pg"));if(!added.length){setBlkErr($("#lg"),"Please add at least one Monitoring Location.");return focusFirstErr($("#pg"))}
+const keep=[],nw=[],pts=Object.fromEntries(added.flatMap(pointsOf).map(p=>[p.id,p])),origMap=new Map(ed.items.filter(i=>!i.del).map(i=>[i.loc+"|"+i.m,i]));let resched=0,ok=true;
 for(const t of $("#lg").querySelectorAll("tbody[data-p]")){const pid=t.dataset.p,pon=t.querySelector(".pk").checked;for(const r of t.querySelectorAll(".spr")){const m=r.dataset.m,on=pon&&r.querySelector(".mk").checked;
 if(r.dataset.ex){const it=origMap.get(pid+"|"+m);if(!it)continue;const lkd=isMethodSub(ed.id,pid,m);
-if(lkd){const end=dget(r.querySelector(".ed"))||it.end||"";if(end&&end<it.due)return toast(pid+" – "+m+": end date cannot be before start due date");keep.push({...it,end,dis:false});continue}
-const due=dget(r.querySelector(".dd")),end=dget(r.querySelector(".ed"));
-if(on){if(!due||!end)return toast(pid+" – "+m+": select due date and end date");if(due!=it.due&&due<TODAY)return toast(pid+" – "+m+": due date cannot be in the past");if(end<due)return toast(pid+" – "+m+": end date cannot be before due date");if(due!=it.due)resched++;keep.push({...it,due,end,nxt:addF(due,ed.fn,ed.fu),dis:false})}
+if(lkd){const ee=r.querySelector(".ed"),end=dget(ee)||it.end||"";if(end&&end<it.due){setFErr(ee,"End date cannot be before start due date.");ok=false}else keep.push({...it,end,dis:false});continue}
+const de=r.querySelector(".dd"),ee=r.querySelector(".ed"),due=dget(de),end=dget(ee);
+if(on){if(!due){setFErr(de,"Please select Start Due Date.");ok=false}else if(due!=it.due&&due<TODAY){setFErr(de,"Due date cannot be in the past.");ok=false}if(!end){setFErr(ee,"Please select End Date.");ok=false}else if(due&&end<due){setFErr(ee,"End date cannot be before due date.");ok=false}if(due&&end&&end>=due&&(due==it.due||due>=TODAY)){if(due!=it.due)resched++;keep.push({...it,due,end,nxt:addF(due,ed.fn,ed.fu),dis:false})}}
 else{keep.push({...it,due:due||it.due,end:end||it.end||"",dis:true})}}
-else if(on){const due=dget(r.querySelector(".dd")),end=dget(r.querySelector(".ed"));if(!due||!end)return toast(pid+" – "+m+": select due date and end date");if(due<TODAY)return toast(pid+" – "+m+": due date cannot be in the past");if(end<due)return toast(pid+" – "+m+": end date cannot be before due date");nw.push({loc:pid,m,due,end,nxt:addF(due,ed.fn,ed.fu)})}}}
+else if(on){const de=r.querySelector(".dd"),ee=r.querySelector(".ed"),due=dget(de),end=dget(ee);if(!due){setFErr(de,"Please select Start Due Date.");ok=false}else if(due<TODAY){setFErr(de,"Due date cannot be in the past.");ok=false}if(!end){setFErr(ee,"Please select End Date.");ok=false}else if(due&&end<due){setFErr(ee,"End date cannot be before due date.");ok=false}if(due&&end&&due>=TODAY&&end>=due)nw.push({loc:pid,m,due,end,nxt:addF(due,ed.fn,ed.fu)})}}}
+if(!ok)return focusFirstErr($("#pg"));
 ed.items.filter(i=>!i.del&&isMethodSub(ed.id,i.loc,i.m)&&!keep.some(k=>k.loc==i.loc&&k.m==i.m)).forEach(i=>keep.push({...i,dis:false}));
-if(!keep.length&&!nw.length)return toast("Select at least one sampling point and method");
+if(!keep.length&&!nw.length){setBlkErr($("#lg"),"Please select at least one sampling point and method.");return focusFirstErr($("#pg"))}
 const removed=ed.items.filter(i=>!i.del&&!keep.some(k=>k.loc==i.loc&&k.m==i.m)&&!isMethodSub(ed.id,i.loc,i.m)),oldPts=new Set(ed.items.filter(i=>!i.del).map(i=>i.loc)),newPts=new Set([...keep,...nw].map(i=>i.loc)),oldLocs=new Set(ed.items.filter(i=>!i.del).map(i=>PI(i.loc).loc)),newLocs=new Set([...keep,...nw].map(i=>PI(i.loc).loc)),off=keep.filter(k=>k.dis).length,touchedDues=new Set();
+askConfirm({title:"Electronic Signature",msg:`Save changes to schedule <b>${esc(ed.id)}</b>?`,ok:()=>{
 removed.forEach(i=>{db.samples.filter(x=>x.sch==ed.id&&x.loc==i.loc&&x.m==i.m&&x.stage=="Due"&&!x.sub).forEach(x=>touchedDues.add(x.due));db.samples=db.samples.filter(x=>!(x.sch==ed.id&&x.loc==i.loc&&x.m==i.m&&x.stage=="Due"&&!x.sub))});
 keep.forEach(k=>{if(isMethodSub(ed.id,k.loc,k.m))return;const orig=origMap.get(k.loc+"|"+k.m),dueRows=db.samples.filter(x=>x.sch==ed.id&&x.loc==k.loc&&x.m==k.m&&x.stage=="Due"&&!x.sub);if(orig&&orig.due!=k.due){touchedDues.add(orig.due);const lid=PI(k.loc).loc,oldK=ed.id+"|"+orig.due+"|"+lid,newK=ed.id+"|"+k.due+"|"+lid;if(db.incharge[oldK]&&!db.incharge[newK])db.incharge[newK]=db.incharge[oldK]}if(!k.dis){if(dueRows.length){const target=dueRows.find(x=>orig&&x.due==orig.due)||dueRows[0];target.due=k.due;target.end=k.end||"";const extra=dueRows.filter(x=>x!==target&&x.due==k.due);if(extra.length)db.samples=db.samples.filter(x=>!extra.includes(x))}else{const gr=(pts[k.loc]&&pts[k.loc].g)||(db.samples.find(x=>x.loc==k.loc)||{}).g||"--";mkSample(ed,{id:k.loc,g:gr,m:k.m},k.due,k.end)}}else if(orig&&!orig.dis){touchedDues.add(orig.due)}});
 ed.items=[...keep,...nw,...ed.items.filter(i=>i.del)];ed.locs=[...new Set(ed.items.filter(i=>!i.del).map(x=>x.loc))];
@@ -471,14 +722,24 @@ nw.forEach(x=>mkSample(ed,{id:x.loc,g:pts[x.loc].g,m:x.m},x.due,x.end));
 touchedDues.forEach(d=>{if(!db.samples.some(x=>x.sch==ed.id&&x.due==d))Object.keys(db.incharge).forEach(key=>{if(key.startsWith(ed.id+"|"+d+"|"))delete db.incharge[key]})});
 ed.next=db.samples.filter(x=>x.sch==ed.id&&x.stage=="Due"&&!x.sub&&!itemOff(x)).map(x=>x.due).sort()[0]||"";
 const rl=[...oldLocs].filter(l=>!newLocs.has(l)).length,al=[...newLocs].filter(l=>!oldLocs.has(l)).length,rp=[...oldPts].filter(p=>!newPts.has(p)).length;
-aud("Schedule","Edited "+ed.id+" – "+al+" location(s) added, "+rl+" removed, "+rp+" sampling point(s) removed, "+resched+" due date(s) changed, "+off+" method(s) disabled");toast("Schedule "+ed.id+" updated");SV.edit=false;render()};
-$("#sv").onclick=()=>{if(ed)return saveEdit();const name=$("#sn").value.trim(),n=$("#sq").value,u=$("#su").value;if(!name)return toast("Enter schedule name");const sid=$("#sid").value.trim();if(!sid)return toast("Enter schedule ID");if(!/^[A-Za-z0-9._-]+$/.test(sid))return toast("Schedule ID can contain only letters, numbers, dot, hyphen and underscore");if(db.scheds.some(z=>z.id.toLowerCase()==sid.toLowerCase()))return toast("Schedule ID "+sid+" already exists");if(n===""||!(+n>=1)||!Number.isInteger(+n))return toast("Enter frequency as a whole number (1 or more)");if(!u)return toast("Select frequency unit");const tl=$("#stl").value;if(tl===""||!(+tl>=0)||!Number.isInteger(+tl))return toast("Enter tolerance period as a whole number of days (0 or more)");const iv=Math.round((new Date(addF(TODAY,+n,u))-new Date(TODAY))/864e5);if(+tl>=iv)return toast("Tolerance period must be less than the frequency interval ("+iv+" day"+(iv==1?"":"s")+")");if(!added.length)return toast("Add at least one monitoring location");
-const items=[];for(const t of $("#lg").querySelectorAll("tbody[data-p]")){if(!t.querySelector(".pk").checked)continue;const pid=t.dataset.p,ms=[...t.querySelectorAll(".spr")].filter(r=>r.querySelector(".mk").checked);if(!ms.length)return toast("Select at least one method for "+pid);
-for(const r of ms){const due=dget(r.querySelector(".dd")),end=dget(r.querySelector(".ed"));if(!due||!end)return toast(pid+" – "+r.dataset.m+": select due date and end date");if(due<TODAY)return toast(pid+" – "+r.dataset.m+": due date cannot be in the past");if(end<due)return toast(pid+" – "+r.dataset.m+": end date cannot be before due date");items.push({loc:pid,m:r.dataset.m,due,end,nxt:addF(due,+n,u)})}}
-if(!items.length)return toast("Select at least one sampling point");
-const pts=Object.fromEntries(added.flatMap(pointsOf).map(p=>[p.id,p])),sc={id:(sid=="SCH-"+String(seq.s+1).padStart(4,"0")&&++seq.s,sid),name,fn:+n,fu:u,freq:n+" "+(+n==1?u.slice(0,-1):u),tol:+tl,locs:[...new Set(items.map(x=>x.loc))],items,next:items.map(x=>x.due).sort()[0],st:"Active",reason:"",c:fmt()};
-const nd=noDS(sc.locs);if(nd.length){if(String(sc.id)=="SCH-"+String(seq.s).padStart(4,"0"))seq.s--;return toast("Cannot release schedule: no datasheet configured for "+nd.map(x=>x.split("/").pop()).join(", "))}
-db.scheds.push(sc);items.forEach(x=>mkSample(sc,{id:x.loc,g:pts[x.loc].g,m:x.m},x.due,x.end));aud("Schedule","Created "+sc.id+" – "+name);toast("Schedule "+sc.id+" created – "+items.length+" sampling task(s) generated");go("sched")}}
+aud("Schedule","Edited "+ed.id+" – "+al+" location(s) added, "+rl+" removed, "+rp+" sampling point(s) removed, "+resched+" due date(s) changed, "+off+" method(s) disabled");toast("Schedule <b>"+esc(ed.id)+"</b> has been updated.");SV.edit=false;render()}})};
+$("#sv").onclick=()=>{if(ed)return saveEdit();clearFErrs($("#pg"));const sn=$("#sn"),se=$("#sid"),sq=$("#sq"),su=$("#su"),stl=$("#stl"),name=sn.value.trim(),sid=se.value.trim(),n=sq.value,u=su.value,tl=stl.value;let ok=true;
+if(!name){setFErr(sn,"Please enter Schedule Name (max 100 chars).");ok=false}
+if(!sid){setFErr(se,"Please enter Schedule ID (max 30 chars, letters/numbers/./-/_).");ok=false}
+else if(!/^[A-Za-z0-9._-]+$/.test(sid)){setFErr(se,"Schedule ID can contain only letters, numbers, dot, hyphen and underscore.");ok=false}
+else if(db.scheds.some(z=>z.id.toLowerCase()==sid.toLowerCase())){setFErr(se,"Schedule ID "+sid+" already exists.");ok=false}
+if(n===""||!(+n>=1)||!Number.isInteger(+n)){setFErr(sq,"Please enter Frequency as a whole number (1 or more).");ok=false}
+if(!u){setFErr(su,"Please select Frequency Unit.");ok=false}
+if(tl===""||!(+tl>=0)||!Number.isInteger(+tl)){setFErr(stl,"Please enter Tolerance Period as a whole number of days (0 or more).");ok=false}
+else if(n!==""&&+n>=1&&Number.isInteger(+n)&&u){const iv=Math.round((new Date(addF(TODAY,+n,u))-new Date(TODAY))/864e5);if(+tl>=iv){setFErr(stl,"Tolerance Period must be less than the frequency interval ("+iv+" day"+(iv==1?"":"s")+").");ok=false}}
+if(!added.length){setBlkErr($("#lg"),"Please add at least one Monitoring Location.");ok=false}
+const items=[];for(const t of $("#lg").querySelectorAll("tbody[data-p]")){if(!t.querySelector(".pk").checked)continue;const pid=t.dataset.p,ms=[...t.querySelectorAll(".spr")].filter(r=>r.querySelector(".mk").checked);if(!ms.length){setBlkErr(t,"Please select at least one method for "+pid.split("/").pop()+".");ok=false;continue}
+for(const r of ms){const de=r.querySelector(".dd"),ee=r.querySelector(".ed"),due=dget(de),end=dget(ee);if(!due){setFErr(de,"Please select Start Due Date.");ok=false}else if(due<TODAY){setFErr(de,"Due date cannot be in the past.");ok=false}if(!end){setFErr(ee,"Please select End Date.");ok=false}else if(due&&end<due){setFErr(ee,"End date cannot be before due date.");ok=false}if(due&&end&&due>=TODAY&&end>=due)items.push({loc:pid,m:r.dataset.m,due,end,nxt:addF(due,+n,u)})}}
+if(added.length&&!items.length&&ok){setBlkErr($("#lg"),"Please select at least one sampling point and method.");ok=false}
+if(!ok)return focusFirstErr($("#pg"));
+const pts=Object.fromEntries(added.flatMap(pointsOf).map(p=>[p.id,p])),sc={id:sid,name,fn:+n,fu:u,freq:n+" "+(+n==1?u.slice(0,-1):u),tol:+tl,locs:[...new Set(items.map(x=>x.loc))],items,next:items.map(x=>x.due).sort()[0],st:"Active",reason:"",c:fmt()};
+const nd=noDS(sc.locs);if(nd.length)return toast("Cannot release schedule: no datasheet configured for "+nd.map(x=>x.split("/").pop()).join(", "));
+askConfirm({title:"Electronic Signature",msg:`Create Schedule <b>${esc(sc.id)}</b> – ${esc(name)} (${items.length} sampling task(s))?`,ok:()=>{if(sid=="SCH-"+String(seq.s+1).padStart(4,"0"))seq.s++;db.scheds.push(sc);items.forEach(x=>mkSample(sc,{id:x.loc,g:pts[x.loc].g,m:x.m},x.due,x.end));aud("Schedule","Created "+sc.id+" – "+name);toast("Schedule <b>"+esc(sc.id)+"</b> has been created.");go("sched")}})}}
 /* Schedule In Process: one row per schedule cycle (schedule + due date), Assignment = initiated / not initiated */
 const SIPT=["Due Date","Tolerance","Due Date Crossed"];
 const cycles=()=>{const m={};db.samples.filter(x=>x.sch).forEach(x=>{const k=x.sch+"|"+x.due;(m[k]=m[k]||{id:x.sch,due:x.due,rows:[]}).rows.push(x)});
@@ -494,8 +755,8 @@ const MH='<tr class="dth"><th></th><th>Monitoring Method</th><th>Status</th><th>
 const reopen=c=>{document.querySelectorAll(".ov").forEach(o=>o.remove());render();const f=cycles().find(z=>z.id==c.id&&z.due==c.due);if(f)cycDetail(f)};
 const mAct=(c,x)=>{if(x.stage=="Not Performed")return'<b style="color:#7c3aed">Not Performed</b>';if(x.sub||INI.includes(x.stage))return'<b style="color:var(--ok)">Submitted</b>';return`<button class="btn sm" data-sub="${c.rows.indexOf(x)}">Submit</button> <button class="btn sm" style="background:#7c3aed" data-np="${c.rows.indexOf(x)}">Not Perform</button>`};
 const mSub=(c,x)=>{const sc=db.scheds.find(z=>z.id==c.id)||{};if(sc.st=="On Hold")return toast("Schedule is on hold – release it first");if(!db.incharge[icKey(c,PI(x.loc).loc)])return toast("Assign a Monitoring In-charge for "+PI(x.loc).loc+" before submitting");askConfirm({msg:`Submit <b>${esc(x.m)}</b> at <b>${esc(x.loc.split("/").pop())}</b> (${esc(c.id+"/"+c.no)}) for sampling?<span class="cfs">A Sample ID is generated and the method moves to Sampling / Incubation.</span>`,ok:()=>{x.sub=1;x.stage="Sampling";x.ar=x.ar||nextSampleId();x.subOn=D(TODAY);trl(x,"Submitted for sampling",ME);aud("Schedule","Submitted "+x.loc+" – "+x.m+" ("+c.id+"/"+c.no+") for sampling – "+x.ar);toast(x.m+" submitted for sampling – Sample ID "+x.ar);reopen(c)}})};
-const mNP=(c,x)=>modal("Not Perform Monitoring Method – "+esc(x.m),kv([["Schedule",c.id+"/"+c.no+" – "+esc(c.name)],["Sampling Point",esc(x.loc)],["Monitoring Method",esc(x.m)],["Due Date",D(c.due)]])+fld("Reason for Not Performing",ta("mtr","Enter reason for not performing")),[{t:"Not Perform",c:"rd",f:o=>{const v=o.querySelector("#mtr").value.trim();if(!v){toast("Reason is required");return false}x.stage="Not Performed";x.reason=v;aud("Schedule","Not performed "+x.loc+" – "+x.m+" ("+c.id+"/"+c.no+") – "+v);toast(x.m+" marked as not performed");reopen(c)}}]);
-const mTermCycle=c=>{const pend=c.rows.filter(nin);if(!pend.length)return toast("No unsubmitted methods left to terminate in this cycle");modal("Terminate Schedule Cycle – "+esc(c.id+"/"+c.no),kv([["Schedule",esc(c.id+"/"+c.no)+" – "+esc(c.name)],["Due Date",D(c.due)],["Unsubmitted Methods",pend.length]])+'<div class="flow">All unsubmitted methods in this cycle will be marked <b>Not Performed</b> with the termination reason below. Already-submitted methods and future cycles of this schedule are not affected.</div>'+fld("Reason for Termination",ta("tcr","Enter reason for terminating this schedule cycle")),[{t:"Terminate",c:"rd",f:o=>{const v=o.querySelector("#tcr").value.trim();if(!v){toast("Reason is required");return false}pend.forEach(x=>{x.stage="Not Performed";x.term=1;x.termOn=D(TODAY);x.reason="Terminated – "+v});aud("Schedule","Terminated cycle "+c.id+"/"+c.no+" ("+pend.length+" unsubmitted method(s) marked not performed) – "+v);toast("Schedule "+c.id+"/"+c.no+" terminated – "+pend.length+" method(s) marked not performed");document.querySelectorAll(".ov").forEach(ov=>ov.remove());render()}}])};
+const mNP=(c,x)=>modal("Not Perform Monitoring Method – "+esc(x.m),kv([["Schedule",c.id+"/"+c.no+" – "+esc(c.name)],["Sampling Point",esc(x.loc)],["Monitoring Method",esc(x.m)],["Due Date",D(c.due)]])+fld("Reason for Not Performing",ta("mtr","Enter reason for not performing")),[{t:"Not Perform",c:"rd",pre:o=>{clearFErrs(o);if(!o.querySelector("#mtr").value.trim()){setFErr(o.querySelector("#mtr"),"Please enter Reason for Not Performing.");focusFirstErr(o);return false}return true},f:o=>{const v=o.querySelector("#mtr").value.trim();if(!v)return false;x.stage="Not Performed";x.termOn=D(TODAY);x.reason=v;aud("Schedule","Not performed "+x.loc+" – "+x.m+" ("+c.id+"/"+c.no+") – "+v);toast("Method <b>"+esc(x.m)+"</b> has been marked as Not Performed.");reopen(c)}}]);
+const mTermCycle=c=>{const pend=c.rows.filter(nin);if(!pend.length)return toast("No unsubmitted methods left to terminate in this cycle");modal("Terminate Schedule Cycle – "+esc(c.id+"/"+c.no),kv([["Schedule",esc(c.id+"/"+c.no)+" – "+esc(c.name)],["Due Date",D(c.due)],["Unsubmitted Methods",pend.length]])+'<div class="flow">All unsubmitted methods in this cycle will be marked <b>Not Performed</b> with the termination reason below. Already-submitted methods and future cycles of this schedule are not affected.</div>'+fld("Reason for Termination",ta("tcr","Enter reason for terminating this schedule cycle")),[{t:"Terminate",c:"rd",pre:o=>{clearFErrs(o);if(!o.querySelector("#tcr").value.trim()){setFErr(o.querySelector("#tcr"),"Please enter Reason for Termination.");focusFirstErr(o);return false}return true},f:o=>{const v=o.querySelector("#tcr").value.trim();if(!v)return false;pend.forEach(x=>{x.stage="Not Performed";x.term=1;x.termOn=D(TODAY);x.reason="Terminated – "+v});aud("Schedule","Terminated cycle "+c.id+"/"+c.no+" ("+pend.length+" unsubmitted method(s) marked not performed) – "+v);toast("Schedule <b>"+esc(c.id+"/"+c.no)+"</b> has been terminated.");document.querySelectorAll(".ov").forEach(ov=>ov.remove());render()}}])};
 const GRP={"QA Team":["Anita Rao","Vishnu Ajith"],"Microbiology Team":["Vishnu Ajith","Priya Nair","Suresh Kumar"],"Production Team":["Rahul Sharma","Meena Iyer"],"QC Reviewers":["Priya Nair","Meena Iyer"]};
 const isGrp=v=>!!(v&&GRP[v]),isMine=v=>v==ME||(isGrp(v)&&GRP[v].includes(ME)),icLbl=v=>isGrp(v)?v+" (Group)":(v||"");
 const icOpts=(type,v)=>{const list=type=="Group"?Object.keys(GRP):[...(APP_USERS.length?APP_USERS:__SEED_USERS)];if(v&&((type=="Group")===isGrp(v))&&!list.includes(v))list.unshift(v);return`<option value="">Select ${type}</option>`+list.map(x=>`<option value="${esc(x)}" ${v==x?"selected":""}>${esc(x)}</option>`).join("")};
@@ -507,7 +768,7 @@ const cycDetail=c=>{const L={},pend={},cur=lid=>db.incharge[icKey(c,lid)]||"",ch
   pts.map(p=>{const ms=L[lid][p],pi=ms.filter(x=>x.sub||INI.includes(x.stage)).length;return`<tr class="ph"><td colspan="6">${ic("pin")} <b>${esc(p.split("/").pop())}</b> <span class="sm2">${esc(p)} · ${esc(ms[0].g)} · ${esc(PI(p).ds)} · ${pi}/${ms.length} methods initiated</span></td></tr>`+
    ms.map(x=>`<tr><td></td><td>${esc(x.m)}</td><td>${sp(tstat(x))}</td><td>${x.ar?esc(x.ar):"--"}</td><td>${x.stage=="Not Performed"?esc(x.reason||"--"):x.subOn?esc(x.subOn):x.on?esc(x.on):x.reason?esc(x.reason):"--"}</td><td>${mAct(c,x)}</td></tr>`).join("")}).join("")}).join("");
  modal(c.id+"/"+c.no+" – "+esc(c.name)+" · Due "+D(c.due),kv([["Schedule Start Date",D(c.start)],["Due Date",D(c.due)],["Frequency",c.freq],...(c.uns?[]:[["Tolerance",c.tol]]),["Next Due Date",c.next?D(c.next):"--"],["End Date",c.end?D(c.end):"--"],["Status",sp(c.st)],["Assignment",`${c.ini} initiated · ${c.ni} not initiated`+(c.np?` · ${c.np} not performed`:"")]])+
- `<div class="tblw"><table class="dt"><colgroup><col style="width:14px"><col style="width:23%"><col style="width:16%"><col style="width:15%"><col><col style="width:176px"></colgroup><tbody>${body}</tbody></table></div>`,[...(c.sst!="Disabled"&&c.sst!="Terminated"?[{t:"Update",cf:{title:"Confirm Monitoring In-charge Update",get msg(){return"Update the Monitoring In-charge for schedule <b>"+esc(c.id+"/"+c.no)+"</b>?<span class=\"cfs\">"+chg().map(l=>esc(l)+": "+esc(icLbl(cur(l))||"Not assigned")+" → <b>"+esc(icLbl(pend[l])||"Not assigned")+"</b>").join("<br>")+"</span>"}},f:()=>{const ch=chg();ch.forEach(l=>{db.incharge[icKey(c,l)]=pend[l];aud("Schedule","Monitoring In-charge for "+l+" ("+c.id+"/"+c.no+") set to "+(pend[l]||"none"))});toast("Monitoring In-charge updated for "+ch.length+" location(s)");reopen(c)}}]:[]),...(c.sst!="Disabled"&&c.sst!="Terminated"&&c.ni>0?[{t:"Terminate",c:"rd",f:()=>{mTermCycle(c);return false}}]:[])]);const md=document.querySelector(".md");md.classList.add("wide");
+ `<div class="tblw"><table class="dt"><colgroup><col style="width:14px"><col style="width:23%"><col style="width:16%"><col style="width:15%"><col><col style="width:176px"></colgroup><tbody>${body}</tbody></table></div>`,[...(c.sst!="Disabled"&&c.sst!="Terminated"?[{t:"Update",cf:{title:"Electronic Signature",get msg(){return"Update the Monitoring In-charge for schedule <b>"+esc(c.id+"/"+c.no)+"</b>?<span class=\"cfs\">"+chg().map(l=>esc(l)+": "+esc(icLbl(cur(l))||"Not assigned")+" → <b>"+esc(icLbl(pend[l])||"Not assigned")+"</b>").join("<br>")+"</span>"}},f:()=>{const ch=chg();ch.forEach(l=>{db.incharge[icKey(c,l)]=pend[l];aud("Schedule","Monitoring In-charge for "+l+" ("+c.id+"/"+c.no+") set to "+(pend[l]||"none"))});toast("Monitoring In-charge updated for "+ch.length+" location(s)");reopen(c)}}]:[]),...(c.sst!="Disabled"&&c.sst!="Terminated"&&c.ni>0?[{t:"Terminate",c:"rd",cf:false,f:()=>{mTermCycle(c);return false}}]:[])]);const md=document.querySelector(".md");md.classList.add("wide");
  md.querySelectorAll("[data-sub]").forEach(b=>b.onclick=()=>mSub(c,c.rows[+b.dataset.sub]));md.querySelectorAll("[data-np]").forEach(b=>b.onclick=()=>mNP(c,c.rows[+b.dataset.np]));
  const ub=[...md.querySelectorAll(".ft .btn")].find(b=>b.textContent=="Update");if(ub)ub.disabled=true;
  md.querySelectorAll("[data-ic]").forEach(sel=>sel.onchange=()=>{if(sel.value)pend[sel.dataset.ic]=sel.value;else delete pend[sel.dataset.ic];if(ub)ub.disabled=!chg().length});
@@ -519,7 +780,7 @@ PAGES.sip=()=>list({title:"Schedule In Process",tabs:["All",...SIPT,UNT],key:c=>
 /* Schedules Initiated: only schedule cycles with at least one submitted method (c.ini > 0) – Initiated Status shows initiated / total methods; detail modal shows ONLY initiated records (no Submit/Not Perform) with analyst/group reassignment and per-record Terminate */
 const SINT=["Completed","Not Performed"],siniSt=c=>c.ni>0?"Pending":"Completed",iniStat=c=>{const done=c.ni===0,pct=c.tot?Math.round((c.ini/c.tot)*100):0;return`<div class="istat ${done?"done":"pend"}"><span class="istat-v"><b>${c.ini} / ${c.tot}</b></span><span class="istat-bar"><i style="width:${pct}%"></i></span></div>`};
 const reopenSini=c=>{document.querySelectorAll(".ov").forEach(o=>o.remove());render();const f=cycles().find(z=>z.id==c.id&&z.due==c.due);if(f&&f.ini>0)siniDetail(f)};
-const mTermRec=(c,x)=>{modal("Terminate Initiated Record – "+esc(x.ar||x.m),kv([["Schedule",esc(c.id+"/"+c.no)+" – "+esc(c.name)],["Sampling Point",esc(x.loc)],["Monitoring Method",esc(x.m)],["Sample ID",x.ar?esc(x.ar):"--"],["Current Stage",sp(x.stage||"Sampling")]])+'<div class="flow">Terminating this submitted record removes it from Sampling, Sample Logging, Review/Approval, and downstream stages, and moves it to <b>Schedules Not Performed</b>.</div>'+fld("Reason for Termination",ta("trr","Enter reason for terminating this record")),[{t:"Terminate",c:"rd",f:o=>{const v=o.querySelector("#trr").value.trim();if(!v){toast("Reason is required");return false}x.stage="Not Performed";x.sub=0;x.term=1;x.termOn=D(TODAY);x.reason="Terminated – "+v;trl(x,"Terminated from Schedules Initiated – "+v,ME);aud("Schedule","Terminated initiated record "+(x.ar||x.loc+" – "+x.m)+" ("+c.id+"/"+c.no+") – "+v);toast("Record "+(x.ar||x.m)+" terminated and removed from downstream stages");reopenSini(c)}}])};
+const mTermRec=(c,x)=>{modal("Terminate Initiated Record – "+esc(x.ar||x.m),kv([["Schedule",esc(c.id+"/"+c.no)+" – "+esc(c.name)],["Sampling Point",esc(x.loc)],["Monitoring Method",esc(x.m)],["Sample ID",x.ar?esc(x.ar):"--"],["Current Stage",sp(x.stage||"Sampling")]])+'<div class="flow">Terminating this submitted record removes it from Sampling, Sample Logging, Review/Approval, and downstream stages, and moves it to <b>Schedules Not Performed</b>.</div>'+fld("Reason for Termination",ta("trr","Enter reason for terminating this record")),[{t:"Terminate",c:"rd",pre:o=>{clearFErrs(o);if(!o.querySelector("#trr").value.trim()){setFErr(o.querySelector("#trr"),"Please enter Reason for Termination.");focusFirstErr(o);return false}return true},f:o=>{const v=o.querySelector("#trr").value.trim();if(!v)return false;x.stage="Not Performed";x.sub=0;x.term=1;x.termOn=D(TODAY);x.reason="Terminated – "+v;trl(x,"Terminated from Schedules Initiated – "+v,ME);aud("Schedule","Terminated initiated record "+(x.ar||x.loc+" – "+x.m)+" ("+c.id+"/"+c.no+") – "+v);toast("Record <b>"+esc(x.ar||x.m)+"</b> has been terminated and removed from downstream stages.");reopenSini(c)}}])};
 const siniDetail=c=>{const iniRows=c.rows.filter(x=>x.sub||INI.includes(x.stage)),L={},pend={},cur=lid=>db.incharge[icKey(c,lid)]||"",chg=()=>Object.keys(pend).filter(l=>pend[l]!==cur(l));
  iniRows.forEach(x=>{const l=PI(x.loc).loc;L[l]=L[l]||{};(L[l][x.loc]=L[l][x.loc]||[]).push(x)});
  const body=Object.keys(L).map((lid,idx)=>{const l=db.locs.find(z=>z.id==lid)||{},pts=Object.keys(L[lid]),cntL=pts.reduce((a,p)=>a+L[lid][p].length,0);
@@ -528,7 +789,7 @@ const siniDetail=c=>{const iniRows=c.rows.filter(x=>x.sub||INI.includes(x.stage)
    ms.map(x=>{const hasCoa=x.stage=="COA Generated"||!!x.coa;return`<tr><td></td><td>${esc(x.m)}</td><td>${sp(x.stage||"Sampling")}</td><td>${x.ar?esc(x.ar):"--"}</td><td>${x.subOn?esc(x.subOn):x.on?esc(x.on):"--"}</td><td>${hasCoa?'<b style="color:var(--ok)">COA Generated</b>':`<button class="btn sm rd" data-trm="${iniRows.indexOf(x)}">Terminate</button>`}</td></tr>`}).join("")}).join("")}).join("");
  modal(c.id+"/"+c.no+" – "+esc(c.name)+" · Initiated Records",kv([["Schedule Start Date",D(c.start)],["Due Date",D(c.due)],["Frequency",c.freq],...(c.uns?[]:[["Tolerance",c.tol]]),["Next Due Date",c.next?D(c.next):"--"],["End Date",c.end?D(c.end):"--"],["Initiated Status",`<b>${c.ini} / ${c.tot}</b>`]])+
  `<div class="cprev">Initiated records view only. To submit or mark uninitiated methods as not performed, open this cycle in <b>Schedule In Process</b>. You can reassign the Monitoring In-charge (User or Group) or terminate a submitted record below.</div>`+
- `<div class="tblw"><table class="dt"><colgroup><col style="width:14px"><col style="width:23%"><col style="width:16%"><col style="width:15%"><col><col style="width:128px"></colgroup><tbody>${body||`<tr><td colspan="6" class="empty">No initiated records remaining</td></tr>`}</tbody></table></div>`,[...(c.sst!="Disabled"&&c.sst!="Terminated"?[{t:"Update",cf:{title:"Confirm Monitoring In-charge Update",get msg(){return"Update the Monitoring In-charge for schedule <b>"+esc(c.id+"/"+c.no)+"</b>?<span class=\"cfs\">"+chg().map(l=>esc(l)+": "+esc(icLbl(cur(l))||"Not assigned")+" → <b>"+esc(icLbl(pend[l])||"Not assigned")+"</b>").join("<br>")+"</span>"}},f:()=>{const ch=chg();ch.forEach(l=>{db.incharge[icKey(c,l)]=pend[l];aud("Schedule","Monitoring In-charge for "+l+" ("+c.id+"/"+c.no+") set to "+(pend[l]||"none"))});toast("Monitoring In-charge updated for "+ch.length+" location(s)");reopenSini(c)}}]:[])]);const md=document.querySelector(".md");md.classList.add("wide");
+ `<div class="tblw"><table class="dt"><colgroup><col style="width:14px"><col style="width:23%"><col style="width:16%"><col style="width:15%"><col><col style="width:128px"></colgroup><tbody>${body||`<tr><td colspan="6" class="empty">No initiated records remaining</td></tr>`}</tbody></table></div>`,[...(c.sst!="Disabled"&&c.sst!="Terminated"?[{t:"Update",cf:{title:"Electronic Signature",get msg(){return"Update the Monitoring In-charge for schedule <b>"+esc(c.id+"/"+c.no)+"</b>?<span class=\"cfs\">"+chg().map(l=>esc(l)+": "+esc(icLbl(cur(l))||"Not assigned")+" → <b>"+esc(icLbl(pend[l])||"Not assigned")+"</b>").join("<br>")+"</span>"}},f:()=>{const ch=chg();ch.forEach(l=>{db.incharge[icKey(c,l)]=pend[l];aud("Schedule","Monitoring In-charge for "+l+" ("+c.id+"/"+c.no+") set to "+(pend[l]||"none"))});toast("Monitoring In-charge updated for <b>"+ch.length+"</b> location(s).");reopenSini(c)}}]:[])]);const md=document.querySelector(".md");md.classList.add("wide");
  md.querySelectorAll("[data-trm]").forEach(b=>b.onclick=()=>mTermRec(c,iniRows[+b.dataset.trm]));
  const ub=[...md.querySelectorAll(".ft .btn")].find(b=>b.textContent=="Update");if(ub)ub.disabled=true;
  md.querySelectorAll("[data-ic]").forEach(sel=>sel.onchange=()=>{if(sel.value)pend[sel.dataset.ic]=sel.value;else delete pend[sel.dataset.ic];if(ub)ub.disabled=!chg().length});
@@ -539,10 +800,11 @@ PAGES.sini=()=>list({title:"Schedules Initiated",tabs:["All","Pending","Complete
 const npStat=(npCnt,tot)=>{const pct=tot?Math.round((npCnt/tot)*100):0;return`<div class="istat np"><span class="istat-v"><b>${npCnt} / ${tot}</b></span><span class="istat-bar"><i style="width:${pct}%"></i></span></div>`};
 const npLocSpCols=r=>{const ls=Object.keys(r.byL),ptCnt=new Set(r.np.map(x=>x.loc)).size;return[`<div class="lsp"><b>${ls.length} ${ls.length==1?"Location":"Locations"}</b></div>`+ls.map(l=>`<div class="lsp">${lk(l)}</div>`).join(""),`<div class="lsp"><b>${ptCnt} ${ptCnt==1?"Sampling Point":"Sampling Points"}</b></div>`+ls.map(l=>`<div class="lsp">${[...new Set(r.byL[l].map(x=>x.loc.split("/").pop()))].map(esc).join(", ")}</div>`).join("")]};
 const snpDetail=r=>{modal("Not Performed – "+esc(r.c.id+"/"+r.c.no+" – "+r.c.name),kv([["Schedule ID",`<b>${esc(r.c.id+"/"+r.c.no)}</b>`],["Schedule Name",esc(r.c.name)],["Frequency",esc(r.c.freq)],["Schedule Start Date",D(r.c.start)],["Due Date",D(r.c.due)],["Not Performed Status",`<b>${r.np.length} / ${r.c.tot}</b>`]])+`<div class="tblw"><table class="cdt"><thead><tr><th>Monitoring Location</th><th>Sampling Point ID</th><th>Method Name</th><th>Status</th><th>Date</th><th>Reason</th></tr></thead><tbody>${r.np.map(x=>`<tr><td>${lk(PI(x.loc).loc)}</td><td><b>${esc(x.loc.split("/").pop())}</b></td><td>${esc(x.m)}</td><td>${sp(tstat(x))}</td><td>${x.termOn?esc(x.termOn):"--"}</td><td>${esc(x.reason||"--")}</td></tr>`).join("")}</tbody></table></div>`,[{t:"View Schedule",f:()=>{document.querySelectorAll(".ov").forEach(o=>o.remove());cycDetail(r.c)}}]);widen()};
-PAGES.snp=()=>{const data=cycles().map(c=>{const np=c.rows.filter(x=>x.stage=="Not Performed");if(!np.length)return null;const byL={};np.forEach(x=>{const l=PI(x.loc).loc;(byL[l]=byL[l]||[]).push(x)});const locs=Object.keys(byL),reasons=[...new Set(np.map(x=>(x.reason||"").trim()).filter(Boolean))];return{c,np,byL,locs,reasons}}).filter(Boolean).sort((a,b)=>a.c.due<b.c.due?1:a.c.due>b.c.due?-1:a.c.id<b.c.id?-1:1);
- list({title:"Schedules Not Performed",cols:["Schedule ID","Schedule Name","Frequency","Monitoring Location","Sampling Points","Schedule Start Date","Due Date","Not Performed Status"],data,
+PAGES.snp=()=>{const data=cycles().map(c=>{const np=c.rows.filter(x=>x.stage=="Not Performed");if(!np.length)return null;const byL={};np.forEach(x=>{const l=PI(x.loc).loc;(byL[l]=byL[l]||[]).push(x)});const locs=Object.keys(byL),reasons=[...new Set(np.map(x=>(x.reason||"").trim()).filter(Boolean))],sts=[...new Set(np.map(tstat))];return{c,np,byL,locs,reasons,sts}}).filter(Boolean).sort((a,b)=>a.c.due<b.c.due?1:a.c.due>b.c.due?-1:a.c.id<b.c.id?-1:1);
+ list({title:"Schedules Not Performed",tabs:["All","Terminated","Not Performed"],key:r=>r.sts,cols:["Schedule ID","Schedule Name","Frequency","Monitoring Location","Sampling Points","Schedule Start Date","Due Date","Not Performed Status"],data,
   row:r=>[`<b>${esc(r.c.id)}/${r.c.no}</b>`,esc(r.c.name),esc(r.c.freq),...npLocSpCols(r),D(r.c.start),D(r.c.due),npStat(r.np.length,r.c.tot)],
-  fields:[["Schedule ID",r=>r.c.id+"/"+r.c.no],["Schedule Name",r=>r.c.name],["Frequency",r=>r.c.freq],["Monitoring Location",r=>r.locs.join(" ")],["Sampling Points",r=>r.np.map(x=>x.loc+" "+x.m+" "+(x.ar||"")).join(" ")],["Due Date",r=>D(r.c.due)],["Reason",r=>r.reasons.join(" ")]],
+  fields:[["Schedule ID",r=>r.c.id+"/"+r.c.no],["Schedule Name",r=>r.c.name],["Frequency",r=>r.c.freq],["Monitoring Location",r=>r.locs.join(" ")],["Sampling Points",r=>r.np.map(x=>x.loc+" "+x.m+" "+(x.ar||"")).join(" ")],["Schedule Start Date",r=>D(r.c.start)],["Due Date",r=>D(r.c.due)],["Not Performed On",r=>r.np.map(x=>x.termOn||"").join(" ")],["Status",r=>r.sts.join(" ")],["Reason",r=>r.reasons.join(" ")]],
+  gdates:[{l:"Not Performed / Terminated On",f:r=>r.np.map(x=>pD((x.termOn||"").slice(0,11))||x.due).filter(Boolean)},{l:"Schedule Start Date",f:r=>r.c.start||""},{l:"Due Date",f:r=>r.c.due||""}],
   click:snpDetail,empty:"No not-performed schedules found"})};
 /* Schedule Calendar */
 const MN=["January","February","March","April","May","June","July","August","September","October","November","December"],SBC={"Scheduled":"var(--th)","Due Date":"var(--pe)","Tolerance":"#d4a017","Due Date Crossed":"var(--rd)","Sampling":"var(--ok)","Not Performed":"#7c3aed","Terminated":"#9b1c1c","On Hold":"#8b95a1","Disabled":"#8b95a1"};let cs={y:+TODAY.slice(0,4),m:+TODAY.slice(5,7)-1,f:"",t:0,hideOff:true};
@@ -604,14 +866,18 @@ const openStorageModal=(cur,locked,onSave)=>{
   </div>
  </div>`;
  modal("Incubation – Storage",body,locked?[]:[{t:"Save",f:o=>{
+  clearFErrs(o);
   const ty=o.querySelector('input[name="sto_t"]:checked').value;
   const g=id=>o.querySelector(id).value.trim();
   const isT=ty=="Text";
-  const loc=g(isT?"#stot_l":"#sto_l"),dev=g(isT?"#stot_d":"#sto_d"),rack=g(isT?"#stot_rk":"#sto_rk"),shelf=g(isT?"#stot_sh":"#sto_sh"),pos=g(isT?"#stot_p":"#sto_p"),well=g(isT?"#stot_w":"#sto_w");
-  if(!loc){toast("Select or enter a Storage Location");return false}
-  if(!dev){toast("Select or enter a Storage Device");return false}
-  if(!isT&&!rack){toast("Select a Rack No.");return false}
-  if(!isT&&!shelf){toast("Select a Shelf No.");return false}
+  const le=o.querySelector(isT?"#stot_l":"#sto_l"),de=o.querySelector(isT?"#stot_d":"#sto_d"),rke=o.querySelector(isT?"#stot_rk":"#sto_rk"),she=o.querySelector(isT?"#stot_sh":"#sto_sh"),pe=o.querySelector(isT?"#stot_p":"#sto_p"),we=o.querySelector(isT?"#stot_w":"#sto_w");
+  const loc=le.value.trim(),dev=de.value.trim(),rack=rke.value.trim(),shelf=she.value.trim(),pos=pe.value.trim(),well=we.value.trim();
+  let ok=true;
+  if(!loc){setFErr(le,isT?"Please enter Storage Location.":"Please select Storage Location.");ok=false}
+  if(!dev){setFErr(de,isT?"Please enter Storage Device.":"Please select Storage Device.");ok=false}
+  if(!isT&&!rack){setFErr(rke,"Please select Rack No.");ok=false}
+  if(!isT&&!shelf){setFErr(she,"Please select Shelf No.");ok=false}
+  if(!ok){focusFirstErr(o);return false}
   const inc=INCUB.find(x=>x.id==dev);
   onSave({type:ty,loc,device:dev,deviceName:inc?inc.n:(st.device==dev?st.deviceName:""),temp:inc?inc.temp:(st.temp||"30–35 °C"),hrs:inc?inc.hrs:(st.hrs||INCUB[0].hrs),rack,shelf,pos,well});
  }}]);
@@ -625,7 +891,7 @@ const nowT=()=>{const d=new Date();return p2(d.getHours())+":"+p2(d.getMinutes()
 const tms=(iso,t)=>new Date(iso+"T"+(t||"00:00")+":00").getTime();
 const fT=ms=>fmt(new Date(ms));
 const trl=(s,a,u,ms)=>{(s.trail=s.trail||[]).push({a:a+(CONF.remark&&u!="System"?" · Remark: "+CONF.remark:""),u:u||ME,t:ms?fT(ms):fmt()})};
-const usel=(id,def)=>`<select class="i" id="${id}">${APP_USERS.map(u=>`<option ${u==def?"selected":""}>${esc(u)}</option>`).join("")}</select>`;
+const usel=(id,def)=>{const l=def&&!APP_USERS.includes(def)?[def,...APP_USERS]:APP_USERS;return`<select class="i" id="${id}">${l.map(u=>`<option ${u==def?"selected":""}>${esc(u)}</option>`).join("")}</select>`};
 const lastModal=()=>[...document.querySelectorAll(".ov")].pop();
 const widen=()=>{const m=[...document.querySelectorAll(".md")].pop();if(m)m.classList.add("wide")};
 
@@ -654,7 +920,7 @@ const rcOf=(s,ph)=>ph=="sam"?s.sm:ph=="inc"?s.inc:s.cn;
 const running=(s,ph)=>{const r=rcOf(s,ph);return !!(r&&r.start&&!r.aend)&&PHI[ph]==stIdx(s)&&ph!="col"};
 const defExp=s=>s.m=="Settle Plate"?240:/particle/i.test(s.m||"")?10:60;
 const dsEdit=s=>!SENT.includes(s.stage);
-const ensureDS=s=>{s.ds=s.ds||{rec:{},inv:[],v:0,log:[]};s.ds.log=s.ds.log||[];return s.ds};
+const ensureDS=s=>{s.ds=s.ds||{rec:{},inv:[],v:0,log:[],audit:[]};s.ds.log=s.ds.log||[];s.ds.audit=s.ds.audit||[];return s.ds};
 const dsName=s=>{const l=db.locs.find(x=>s.loc.startsWith(x.id+"/")),p=l&&l.pts.find(q=>l.id+"/"+q.sp==s.loc);return(p&&p.ds)||"EM-DS-001 Air Sampling"};
 /* k = what the instrument is used for (pc = particle counter, as = active air sampler); due = calibration due date – an instrument past its due date cannot be selected for sampling */
 const INSTR=[{id:"INS-MD8-01",n:"MD8 Air Sampler",cal:"CAL-26-0141",k:"as",due:addD(TODAY,150)},{id:"INS-AS-03",n:"Active Air Sampler (Petri)",cal:"CAL-26-0120",k:"as",due:addD(TODAY,95)},{id:"INS-LAF-02",n:"Laminar Air Flow Unit",cal:"CAL-26-0098",k:"lf",due:addD(TODAY,200)},{id:"INS-INC-04",n:"Incubator INC-04",cal:"CAL-26-0112",k:"inc",due:addD(TODAY,120)},{id:"INS-INC-05",n:"Incubator INC-05",cal:"CAL-26-0113",k:"inc",due:addD(TODAY,120)},{id:"INS-PC-01",n:"Particle Counter",cal:"CAL-26-0077",k:"pc",due:addD(TODAY,180)},{id:"INS-PC-02",n:"Portable Particle Counter",cal:"CAL-26-0188",k:"pc",due:addD(TODAY,75)},{id:"INS-PC-03",n:"Particle Counter (spare)",cal:"CAL-26-0031",k:"pc",due:addD(TODAY,-20)},{id:"INS-INC-06",n:"Incubator INC-06",cal:"CAL-26-0114",k:"inc",due:addD(TODAY,120)},{id:"INS-CC-01",n:"Colony Counter",cal:"CAL-26-0150",k:"cc",due:addD(TODAY,160)}];
@@ -681,7 +947,8 @@ const nextCycle=s=>{const sc=sch(s);if(!sc.fn||sc.st!="Active"||itemOff(s)||item
 /* ---------- live timers (ring clock in pop-ups, progress bar in the grid) ---------- */
 function tick2(){const now=Date.now();document.querySelectorAll("[data-tp]").forEach(n=>{const a=+n.dataset.ts||0,p=+n.dataset.tp||0,e=n.dataset.te?+n.dataset.te:0,el=a?Math.max(0,(e||now)-a):0,pc=p?Math.min(1,el/p):0,left=p-el,fin=!!e;
  if(n.classList.contains("tmr")){n.classList.toggle("ok",!!a&&left<=0);n.querySelector(".tm-p").style.strokeDashoffset=326.73*(1-pc);n.querySelector(".tm-t").textContent=hms(a?left:p);n.querySelector(".tm-s").textContent=!a?"NOT STARTED":fin?"COMPLETED":left>0?"REMAINING":"TIME ELAPSED";const i=n.parentElement.querySelector(".tinfo");if(i)i.innerHTML=a?`Elapsed <b>${hms(el)}</b> of ${dur(p)} · <b>${Math.round(pc*100)}%</b>${left<0&&!fin?`<br><span class="tover">+${dur(-left)} beyond the planned time</span>`:""}`:`Planned total: <b>${dur(p)}</b>`}
- else{n.classList.toggle("ok",!!a&&left<=0&&!fin);n.querySelector("i").style.width=Math.round(pc*100)+"%";n.querySelector(".tbt").textContent=!a?"":fin?"Completed":left>0?hms(left)+" left · "+Math.round(pc*100)+"%":"Planned time elapsed – ready to end"}})}
+ else{n.classList.toggle("ok",!!a&&left<=0&&!fin);n.querySelector("i").style.width=Math.round(pc*100)+"%";n.querySelector(".tbt").textContent=!a?"":fin?"Completed":left>0?hms(left)+" left · "+Math.round(pc*100)+"%":"Planned time elapsed – ready to end"}});
+ document.querySelectorAll("[data-gantt-ts]").forEach(n=>{const a=+n.dataset.ganttTs||0,p=+n.dataset.ganttTp||0,e=n.dataset.ganttTe?+n.dataset.ganttTe:0;if(!a||e)return;const el=Math.max(0,now-a),pc=p?Math.min(100,Math.round(el/p*100)):0,over=p&&el>=p;n.querySelector("i").style.width=pc+"%";n.querySelector("span").textContent=`${fmtHrs(Math.min(el,p||el))} / ${fmtHrs(p)} (${pc}%)`;if(over){n.classList.remove("exp","inc");n.classList.add("over");const st=n.parentElement&&n.parentElement.querySelector(".dg-st");if(st){st.className="dg-st over";st.textContent="Ready to End"}}})}
 setInterval(tick2,1000);
 const ringH=(kind,a,p,e)=>`<div class="tmr-w"><svg class="tmr" viewBox="0 0 120 120" data-ts="${a||0}" data-tp="${p}"${e?` data-te="${e}"`:""}><circle class="tm-b" cx="60" cy="60" r="52"/><circle class="tm-p" cx="60" cy="60" r="52" transform="rotate(-90 60 60)" stroke-dasharray="326.73" stroke-dashoffset="326.73"/><text class="tm-t" x="60" y="58" text-anchor="middle"></text><text class="tm-l" x="60" y="75" text-anchor="middle">${kind}</text><text class="tm-s" x="60" y="89" text-anchor="middle"></text></svg><div class="tinfo"></div></div>`;
 const bar=(a,p,e)=>`<span class="tb2" data-ts="${a}" data-tp="${p}"${e?` data-te="${e}"`:""}><span class="tbr"><i></i></span><small class="tbt"></small></span>`;
@@ -694,7 +961,9 @@ const dsId=s=>dsName(s).split(" ")[0];
 const dsDesc=s=>dsName(s).split(" ").slice(1).join(" ")||"Datasheet";
 const dsBtn=s=>`<button class="ib dsb" title="${dsEdit(s)?"Open datasheet":"View datasheet (read-only)"} – ${esc(dsName(s))}" data-sa="ds" data-i="${sIdx(s)}">${ic("clip")}</button>`;
 const dsCell=s=>`${dsBtn(s)}<span class="ds-meta"><b>${esc(dsId(s))}</b><small>${esc(dsDesc(s))}</small></span>`;
-const resStat=v=>{const t=v||"Pass",k=t=="Fail"?"fail":t=="Under Alert Limit"?"alert":"pass";return`<span class="rbadge ${k}">${t=="Fail"?`${ic("alert")}Fail`:esc(t)}</span>`};
+const resCls=v=>{const s=String(v||"").toLowerCase();return/fail|action|exceed/.test(s)?"fail":/alert/.test(s)?"alert":/pass|within/.test(s)?"pass":""};
+const resVal=(val,pf)=>`<b class="rval ${resCls(pf)}">${val}</b>`;
+const resStat=v=>{const t=v||"Pass",k=resCls(t)||"pass";return`<span class="rbadge ${k}">${t=="Fail"?`${ic("alert")}Fail`:esc(t)}</span>`};
 const SSTATES=["At Rest","In Operation"],stOf=s=>(s&&s.sm&&s.sm.state)||"",sstc=s=>{const v=typeof s=="string"?s:stOf(s);return v?esc(v):""};
 const stChip=s=>{const k=stIdx(s);return`<span class="cn cn-${["sa","in","co","cl"][k]}">${["Sampling","Incubation","Collection","Collected"][k]}</span>`};
 const sCell=s=>{const k=stIdx(s),r=s.sm||{};if(k==0)return running(s,"sam")?stg("b","Exposing",esc(r.loc||"")+bar(r.start,r.plan)):stg("p","Not started","Start the exposure");return stg("d","Completed",esc(fT(r.start))+" → "+esc(fT(r.aend))+"<br>Total "+dur(r.aend-r.start))};
@@ -758,60 +1027,81 @@ document.addEventListener("keydown",e=>{if(e.key!="Enter")return;const b=e.targe
 document.addEventListener("click",e=>{const b=e.target.closest("[data-lid]");if(b){e.stopPropagation();locHier(b.dataset.lid)}},true);
 document.addEventListener("click",e=>{const b=e.target.closest("[data-hier]");if(b){const x=db.samples[+b.dataset.hier];if(x)openHier(x)}});
 const sumKV=(s,ph)=>kv([["Sample ID",`<b>${esc(s.ar)}</b>`],["Schedule",esc(s.sch)+" · Due "+D(s.due)],["Monitoring Location",lk(PI(s.loc).loc)],["Sampling Point",hierBtn(s,esc(s.loc.split("/").pop())+" · "+esc(s.g))],["Monitoring Method",esc(s.m)],["Sampling State",sstc(s)||"--"],["Datasheet",`<b>${esc(dsId(s))}</b><span class="sm2" style="display:block">${esc(dsDesc(s))}</span>`]]);
-const stepper=s=>{const i=stIdx(s),sk=isPC(s)||(s.inc&&s.inc.skipped);return`<div class="stp">${["Sampling","Incubation","Collection"].map((n,k)=>`${k?"<em></em>":""}<div class="stp-i ${k==1&&sk?"d sk":k<i?"d":k==i?"a":""}"><b>${k==1&&sk?"–":k<i?"✓":k+1}</b><span>${k==1&&sk?(isPC(s)?"Incubation (not applicable)":"Incubation (skipped)"):n}</span></div>`).join("")}</div>`};
+const stepper=(s,curPh)=>{
+ const i=stIdx(s),sk=isPC(s)||(s.inc&&s.inc.skipped);
+ const steps=[["sam","Sampling",0],["inc","Incubation",1],["col","Collection",2]].filter(z=>!(z[0]=="inc"&&sk));
+ return`<div class="stp" role="navigation" aria-label="Activity steps">${steps.map(([ph,n,idx],pos)=>{
+  const isDone=idx<i,isAct=idx==i,isCur=curPh===ph,isLk=idx>i;
+  const cls=["stp-i",isDone?"d":isAct?"a":"",isCur?"cur":"",isLk?"lk":""].filter(Boolean).join(" ");
+  const title=isLk?"Complete the previous activity first":isCur?"Currently viewing "+n:"Open "+n+" details";
+  return`${pos?"<em></em>":""}<button type="button" class="${cls}" data-stp="${ph}" title="${title}"><b>${isDone?"✓":pos+1}</b><span>${n}</span></button>`;
+ }).join("")}</div>`;
+};
+const wireStepper=(o,s,curPh,replaceSelf,forceRO)=>o.querySelectorAll("[data-stp]").forEach(b=>b.onclick=()=>{
+ const ph=b.dataset.stp;
+ if(PHI[ph]>stIdx(s)){toast("Complete the previous activity first");return}
+ if(replaceSelf){if(ph===curPh)return;o.remove()}
+ openAct(s,ph,forceRO);
+});
 const dsCount=s=>{const d=s.ds;if(!d)return 0;return Object.values(d.rec||{}).filter(v=>v!=="").length+(d.inv||[]).length};
 
-function openAct(s,ph0){
+function openAct(s,ph0,forceRO){
  const k=stIdx(s),ph=ph0||S2P[s.stage]||"col",pi=PHI[ph];
  if(ph=="inc"&&s.inc&&s.inc.skipped)return toast("Incubation was skipped for "+s.ar+" – "+(s.inc.reason||""));
  if(pi>k)return toast("Complete the previous activity first");
- if(pi==k&&sch(s).st=="On Hold")return toast("Schedule is on hold – release it first");
- const done=pi<k,rec=rcOf(s,ph)||{},timed=ph!="col",run=!!(rec.start&&!rec.aend),ro=done,L=ph=="sam"?"Exposure":"Incubation",KIND=ph=="sam"?"EXPOSURE":"INCUBATION";
+ if(!forceRO&&pi==k&&sch(s).st=="On Hold")return toast("Schedule is on hold – release it first");
+ const done=pi<k,rec=rcOf(s,ph)||{},timed=ph!="col",run=!!(rec.start&&!rec.aend),ro=done||!!forceRO,L=ph=="sam"?"Exposure":"Incubation",KIND=ph=="sam"?"EXPOSURE":"INCUBATION";
  const c=cycles().find(z=>z.id==s.sch&&z.due==s.due),lid=PI(s.loc).loc,pt=s.loc.split("/").pop(),by0=rec.by||(c&&db.incharge[icKey(c,lid)])||ME;
  const plan0=rec.plan||(ph=="sam"?defExp(s)*MI:INCUB[0].hrs*H1);
  let sto=ph=="inc"?(rec.storage?Object.assign({},rec.storage):(rec.id?{type:"Selection",loc:STO_LOCS[0],device:rec.id,deviceName:rec.n||"",temp:rec.temp||"",hrs:rec.hrs||INCUB[0].hrs,rack:STO_RACKS[0],shelf:rec.shelf||"",pos:"",well:""}:null)):null;
  let form="";
- if(ph=="sam")form=fld("Sampled By",usel("a_by",by0)).replace('class="f"','class="f rq"')+fld("Sampling State",`<select class="i" id="a_ss"><option value="">Select sampling state</option>${SSTATES.map(x=>`<option ${rec.state==x?"selected":""}>${x}</option>`).join("")}</select>`).replace('class="f"','class="f rq"')+ckRow("sam");
- else if(ph=="inc")form=fld("Storage",`<div class="sto-pick"><button type="button" class="btn o sto-btn" id="a_sto" ${ro?"disabled":""} title="${ro?"View storage details":"Select storage location, device, rack, shelf & position"}">${ic("archive")} ${sto?"Change Storage":"Select Storage"}</button><div class="sto-sum" id="a_stos">${sto?`<b>${esc(sto.loc||"")}</b><span>${esc([sto.device+(sto.deviceName?" ("+sto.deviceName+")":""),sto.rack,sto.shelf,sto.pos,sto.well?"Well Plates: "+sto.well:""].filter(Boolean).join(" · "))}</span>`:`<span class="sm2">No storage selected – click the storage icon to choose location, device, rack, shelf &amp; position.</span>`}</div></div>`).replace('class="f"','class="f rq"')
+ if(ph=="sam")form=fld("Sampled By",usel("a_by",by0)).replace('class="f"','class="f rq"')+fld("Sampling State",`<select class="i" id="a_ss"><option value="">${ro?"Not recorded":"Select sampling state"}</option>${SSTATES.map(x=>`<option ${rec.state==x?"selected":""}>${x}</option>`).join("")}</select>`).replace('class="f"','class="f rq"')+ckRow("sam");
+ else if(ph=="inc")form=fld("Storage",`<div class="sto-pick"><button type="button" class="btn o sto-btn" id="a_sto" ${ro?"disabled":""} title="${ro?"View storage details":"Select storage location, device, rack, shelf & position"}">${ic("archive")} ${sto?"Change Storage":"Select Storage"}</button><div class="sto-sum" id="a_stos">${sto?`<b>${esc(sto.loc||"")}</b><span>${esc([sto.device+(sto.deviceName?" ("+sto.deviceName+")":""),sto.rack,sto.shelf,sto.pos,sto.well?"Well Plates: "+sto.well:""].filter(Boolean).join(" · "))}</span>`:`<span class="sm2">${ro?"No storage recorded.":"No storage selected – click the storage icon to choose location, device, rack, shelf &amp; position."}</span>`}</div></div>`).replace('class="f"','class="f rq"')
   +fld("Incubated By",usel("a_by",by0)).replace('class="f"','class="f rq"')+ckRow("inc");
  else form=fld("Collected By",usel("a_by",by0)).replace('class="f"','class="f rq"')+dtRow("co","Collection Date &amp; Time",rec.at||0,"rq")
   +(()=>{const v=rec.to||"",g=isGrp(v),ty=g?"Group":"User";return fld("Assigned To",`<div style="display:flex;flex-direction:column;gap:6px;flex:1;min-width:0"><div>${["User","Group"].map(x=>`<label class="isl" style="margin-right:14px"><input type="radio" name="a_ty" value="${x}" ${ty==x?"checked":""}>${x}</label>`).join("")}</div><select class="i" id="a_to_u" style="${g?"display:none":""}">${icOpts("User",g?"":v)}</select><select class="i" id="a_to_g" style="${g?"":"display:none"}">${icOpts("Group",g?v:"")}</select></div>`)})()+ckRow("col");
  let timing="";
  if(timed)timing=dtRow("st",L+" Start Time",rec.start||0,"rq")+durRow("pl","Total "+L+" Time",Math.round(plan0/MI))+dtRow("en",L+" End Time",rec.aend||0)
-  +fld("Actual "+L,`<b id="atot">--</b> <span class="sm2" id="pend" style="margin-left:10px"></span>`)+`<div id="early" style="display:none"><div class="note-a">Ended before the planned time – a reason is mandatory.</div>${fld("Reason for Early End",ta("a_early","Enter reason"))}</div>`;
- if(ph=="sam")timing+=fld("Env. Temp",`<input type="text" maxlength="30" class="i" id="a_tp" placeholder="Optional – enter value with unit" value="${esc(rec.temp??"")}">`)+fld("Relative Humidity",`<input type="text" maxlength="30" class="i" id="a_hu" placeholder="Optional – enter value with unit" value="${esc(rec.hum??"")}">`);
- const rem=fld("Remarks",ta("a_rem","Optional")),RA=JSON.parse(JSON.stringify(ensureDS(s).refs||[])),
+  +fld("Actual "+L,`<b id="atot">--</b> <span class="sm2" id="pend" style="margin-left:10px"></span>`)+`<div id="early" style="display:none"><div class="note-a">Ended before the planned time – a reason is mandatory.</div>${fld("Reason for Early End",ta("a_early",ro?"--":"Enter reason"))}</div>`;
+ if(ph=="sam")timing+=fld("Env. Temp",`<input type="text" maxlength="30" class="i" id="a_tp" placeholder="${ro?"--":"Optional – enter value with unit"}" value="${esc(ro?(rec.temp??"--"):(rec.temp??""))}">`)+fld("Relative Humidity",`<input type="text" maxlength="30" class="i" id="a_hu" placeholder="${ro?"--":"Optional – enter value with unit"}" value="${esc(ro?(rec.hum??"--"):(rec.hum??""))}">`);
+ const rem=fld("Remarks",ta("a_rem",ro?"--":"Optional")),RA=JSON.parse(JSON.stringify(ensureDS(s).refs||[])),
   refUI=fld("Reference Documents",`<div style="flex:1;min-width:0">${ro?"":`<input type="file" id="a_rf" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg"><div class="sm2" style="margin-top:3px">Optional · PDF, Word, Excel, CSV, text or image · up to 5 MB each</div>`}<div id="a_refs" style="margin-top:6px"></div></div>`);
- const dsB=`<button type="button" class="btn dsb2" id="a_ds">${ic("clip")} ${dsEdit(s)?"Open Datasheet":"View Datasheet"} <span class="bg">${dsEdit(s)?"In Progress":"Completed"}</span></button>`;
- const right=timed?`<div class="act-r"><div class="eb">0${pi+1} — ${KIND} CONTROL</div>${ringH(KIND,rec.start,plan0,rec.aend)}<span class="sm2" id="rinfo"></span>${dsB}<span class="sm2">The same datasheet is shared by Sampling, Incubation and Collection. Inventories can be used from it.</span></div>`
-  :`<div class="act-r"><div class="eb">03 — COLLECTION</div><div style="font-size:42px;color:var(--th);margin:8px 0">${ic("tube","ic")}</div><div class="tinfo">${s.inc&&s.inc.skipped?"Incubation skipped<br><b>Sampling ended "+(s.sm&&s.sm.aend?esc(fT(s.sm.aend)):"--")+"</b>":"Incubation completed<br><b>"+(s.inc?esc(fT(s.inc.aend)):"--")+"</b>"}</div>${dsB}<span class="sm2">Fields marked * are mandatory. Submitting moves the sample to Sample Logging.</span></div>`;
- const title=(done?"View – ":"")+PHN[ph]+" – "+esc(pt)+" · "+esc(s.m);
+ const dsB=`<button type="button" class="btn dsb2" id="a_ds">${ic("clip")} ${!ro&&dsEdit(s)?"Open Datasheet":"View Datasheet"} <span class="bg">${dsEdit(s)?"In Progress":"Completed"}</span></button>`;
+ const right=timed?`<div class="act-r"><div class="eb">0${pi+1} — ${KIND} ${ro?"DETAILS":"CONTROL"}</div>${ringH(KIND,rec.start,plan0,rec.aend)}<span class="sm2" id="rinfo"></span>${dsB}<span class="sm2">The same datasheet is shared by Sampling, Incubation and Collection. Inventories can be used from it.</span></div>`
+  :`<div class="act-r"><div class="eb">03 — COLLECTION ${ro?"DETAILS":""}</div><div style="font-size:42px;color:var(--th);margin:8px 0">${ic("tube","ic")}</div><div class="tinfo">${s.inc&&s.inc.skipped?"Incubation skipped<br><b>Sampling ended "+(s.sm&&s.sm.aend?esc(fT(s.sm.aend)):"--")+"</b>":"Incubation completed<br><b>"+(s.inc?esc(fT(s.inc.aend)):"--")+"</b>"}</div>${dsB}<span class="sm2">${ro?"Read-only summary of the recorded collection details.":"Fields marked * are mandatory. Submitting moves the sample to Sample Logging."}</span></div>`;
+ const title=(ro?"View – ":"")+PHN[ph]+" – "+esc(pt)+" · "+esc(s.m);
  const btns=[];
- if(!done){
+ if(!ro){
   if(timed&&!run)btns.push({t:"Start "+L,f:o=>commit(o,"start")});
-  if(timed&&run){btns.push({t:"Save Changes",f:o=>commit(o,"save")});btns.push({t:"End "+L,cf:{msg:`End the ${L.toLowerCase()} of <b>${esc(s.ar)}</b> and submit?<span class="cfs">The sample moves to ${ph=="sam"&&!isPC(s)?"Incubation":"Collection"}${ph=="sam"&&isPC(s)?" (incubation is not applicable for a particle count)":""}.</span>`},f:o=>commit(o,"end")})}
-  if(!timed)btns.push({t:"Submit Collection",cf:{msg:`Submit the collection of <b>${esc(s.ar)}</b> (${esc(s.m)})?<span class="cfs">The sample leaves Sampling / Incubation and moves to Sample Logging.</span>`},f:o=>commit(o,"col")});
+  if(timed&&run){btns.push({t:"Save Changes",f:o=>commit(o,"save")});btns.push({t:"End "+L,pre:o=>chkAct(o,"end"),cf:{msg:`End the ${L.toLowerCase()} of <b>${esc(s.ar)}</b> and submit?<span class="cfs">The sample moves to ${ph=="sam"&&!isPC(s)?"Incubation":"Collection"}${ph=="sam"&&isPC(s)?" (incubation is not applicable for a particle count)":""}.</span>`},f:o=>commit(o,"end")})}
+  if(!timed)btns.push({t:"Submit Collection",pre:o=>chkAct(o,"col"),cf:{msg:`Submit the collection of <b>${esc(s.ar)}</b> (${esc(s.m)})?<span class="cfs">The sample leaves Sampling / Incubation and moves to Sample Logging.</span>`},f:o=>commit(o,"col")});
  }
- modal(title,stepper(s)+sumKV(s,ph)+(ro?`<div class="ro-note">This activity is completed – details are shown read-only.</div>`:"")+`<div class="act-g"><div class="act-f">${form}${timing}${rem}${refUI}</div>${right}</div>`,btns);
- widen();const o=lastModal();
+ const rawIncharge=(c&&db.incharge&&db.incharge[icKey(c,lid)])||"";
+ const asgRaw=(ph=="col"&&rec.to)||rawIncharge||rec.by||"";
+ const asgName=asgRaw?icLbl(asgRaw):"Not assigned";
+ const asgType=asgRaw?(isGrp(asgRaw)?"Group":"User"):"";
+ const subT=dashSubTime(s);
+ const asgBanner=`<div class="act-assign"><div class="aa-item"><span class="aa-lbl">Assigned To</span><b class="aa-val">${esc(asgName)}${asgType?` <span class="aa-ty">${asgType}</span>`:""}</b></div><div class="aa-item"><span class="aa-lbl">Submitted for Sampling</span><b class="aa-val">${esc(subT)}</b></div><div class="aa-item"><span class="aa-lbl">Current Stage</span><b class="aa-val">${esc(s.stage=="Collection"?"Pending Collection":s.stage||"--")}</b></div></div>`;
+ modal(title,asgBanner+stepper(s,ph)+sumKV(s,ph)+(ro?`<div class="ro-note">${done?"This activity is completed – details are shown read-only.":"Preview mode – details are shown read-only."}</div>`:"")+`<div class="act-g${ro?" act-ro":""}"><div class="act-f">${form}${timing}${rem}${refUI}</div>${right}</div>`,btns);
+ widen();const o=lastModal();wireStepper(o,s,ph,true,forceRO);
  /* restore saved values */
- if(rec.rem)o.querySelector("#a_rem").value=rec.rem;
+ o.querySelector("#a_rem").value=rec.rem||(ro?"--":"");
  if(rec.early&&o.querySelector("#a_early"))o.querySelector("#a_early").value=rec.early;
 
- const ckS=o.querySelector("#a_ck");if(ckS){if(rec.ck)ckS.value=rec.ck.id;ckS.onchange=()=>ckPaint(o,ph,rec,ro);ckPaint(o,ph,rec,ro)}
- if(timed&&run&&!rec.aend){setNow(o,"en")}
+ const ckS=o.querySelector("#a_ck");if(ckS){if(ro&&!rec.ck&&ckS.options[0])ckS.options[0].textContent="None";if(rec.ck)ckS.value=rec.ck.id;ckS.onchange=()=>ckPaint(o,ph,rec,ro);ckPaint(o,ph,rec,ro)}
+ if(timed&&run&&!rec.aend&&!ro){setNow(o,"en")}
  const ring=o.querySelector(".tmr");
  const refresh=()=>{if(!timed)return;const st=rdt(o,"st"),pl=rdur(o,"pl")*MI,en=rdt(o,"en"),at=st&&en&&en>=st?en-st:0;o.querySelector("#pend").textContent=st&&pl?"Planned end: "+fT(st+pl):"";o.querySelector("#atot").textContent=at?dur(at)+(pl?" (planned "+dur(pl)+")":""):"--";
   const ea=o.querySelector("#early");ea.style.display=run&&at&&pl&&at<pl-MI?"block":"none";if(!rec.start&&ring)ring.dataset.tp=pl||0;tick2()};
  if(timed)setDis(o,"en",!run||ro);
- if(ro){o.querySelectorAll(".act-f input,.act-f select,.act-f textarea,.act-f button").forEach(x=>x.disabled=true);if(timed)["st","en"].forEach(x=>setDis(o,x,true))}
+ if(ro){o.querySelectorAll(".act-f input,.act-f select,.act-f textarea,.act-f button").forEach(x=>x.disabled=true);if(timed)["st","en"].forEach(x=>setDis(o,x,true));o.querySelectorAll(".act-f .dp input.i").forEach(x=>{if(!x.value)x.placeholder="--"});o.querySelectorAll(".act-f input[type=time]").forEach(x=>{if(!x.value)x.placeholder="--:--"})}
  else if(run){setDis(o,"st",false)}
  if(ph=="col"&&!ro&&!rec.at){setNow(o,"co")}
- o.addEventListener("click",e=>{const b=e.target.closest("[data-cur]");if(b&&!b.disabled){setNow(o,b.dataset.cur);refresh()}});
- o.addEventListener("change",e=>{const t=e.target;if(t.dataset&&t.dataset.tg){const id=t.dataset.tg;if(t.checked){setNow(o,id);["d","t"].forEach(x=>o.querySelector("#"+id+x).disabled=true)}else["d","t"].forEach(x=>o.querySelector("#"+id+x).disabled=false);refresh();return}refresh()});
+ o.addEventListener("click",e=>{const b=e.target.closest("[data-cur]");if(b&&!b.disabled){setNow(o,b.dataset.cur);clearFieldErr(o.querySelector("#"+b.dataset.cur+"d"));clearFieldErr(o.querySelector("#"+b.dataset.cur+"t"));refresh()}});
+ o.addEventListener("change",e=>{const t=e.target;if(t.dataset&&t.dataset.tg){const id=t.dataset.tg;if(t.checked){setNow(o,id);clearFieldErr(o.querySelector("#"+id+"d"));clearFieldErr(o.querySelector("#"+id+"t"));["d","t"].forEach(x=>o.querySelector("#"+id+x).disabled=true)}else["d","t"].forEach(x=>o.querySelector("#"+id+x).disabled=false);refresh();return}refresh()});
  o.addEventListener("input",refresh);
- if(ph=="inc"){const sb=o.querySelector("#a_sto"),paintSto=()=>{const bx=o.querySelector("#a_stos");if(!bx)return;bx.innerHTML=sto?`<b>${esc(sto.loc||"")}</b><span>${esc([sto.device+(sto.deviceName?" ("+sto.deviceName+")":""),sto.rack,sto.shelf,sto.pos,sto.well?"Well Plates: "+sto.well:""].filter(Boolean).join(" · "))}</span>`:`<span class="sm2">No storage selected – click the storage icon to choose location, device, rack, shelf &amp; position.</span>`;if(sb)sb.innerHTML=`${ic("archive")} ${sto?"Change Storage":"Select Storage"}`};if(sb)sb.onclick=()=>openStorageModal(sto,ro||!!rec.start,next=>{sto=next;paintSto();if(!rec.start&&next.hrs){o.querySelector("#plh").value=next.hrs;o.querySelector("#plm").value=0;refresh()}});if(ro&&sto&&sb){sb.disabled=false;sb.innerHTML=`${ic("archive")} View Storage`}}
- o.querySelector("#a_ds").onclick=()=>openDS(s,dsEdit(s));
+ if(ph=="inc"){const sb=o.querySelector("#a_sto"),paintSto=()=>{const bx=o.querySelector("#a_stos");if(!bx)return;bx.innerHTML=sto?`<b>${esc(sto.loc||"")}</b><span>${esc([sto.device+(sto.deviceName?" ("+sto.deviceName+")":""),sto.rack,sto.shelf,sto.pos,sto.well?"Well Plates: "+sto.well:""].filter(Boolean).join(" · "))}</span>`:`<span class="sm2">${ro?"No storage recorded.":"No storage selected – click the storage icon to choose location, device, rack, shelf &amp; position."}</span>`;if(sb)sb.innerHTML=`${ic("archive")} ${sto?"Change Storage":"Select Storage"}`};if(sb)sb.onclick=()=>openStorageModal(sto,ro||!!rec.start,next=>{sto=next;clearFieldErr(sb);paintSto();if(!rec.start&&next.hrs){o.querySelector("#plh").value=next.hrs;o.querySelector("#plm").value=0;refresh()}});if(ro&&sto&&sb){sb.disabled=false;sb.innerHTML=`${ic("archive")} View Storage`}}
+ o.querySelector("#a_ds").onclick=()=>openDS(s,ro?false:dsEdit(s));
  {const paintA=()=>{o.querySelector("#a_refs").innerHTML=refTable(RA,ph,!ro)};paintA();
   const fi=o.querySelector("#a_rf");if(fi)fi.onchange=e=>{refUpload([...e.target.files],RA,ph,paintA);e.target.value=""};
   o.addEventListener("click",e=>{const r=e.target.closest("[data-rr]");if(!r||ro)return;const i=+r.dataset.rr;if(RA[i]&&RA[i].ph==ph){RA.splice(i,1);paintA()}})}
@@ -819,28 +1109,51 @@ function openAct(s,ph0){
  {const si=o.querySelector("#a_ins");if(si){const pn=()=>{const x=INSTR.find(i=>i.id==si.value);o.querySelector("#a_insn").innerHTML=x?(x.due<TODAY?`<span style="color:var(--rd);font-weight:600">Calibration overdue since ${D(x.due)} – this instrument cannot be used</span>`:`Calibration ${esc(x.cal)} · valid till <b>${D(x.due)}</b>`):""};si.onchange=pn;pn()}}
  refresh();tick2();
  /* ---- commit ---- */
+ function chkAct(o,mode){
+  clearFErrs(o);
+  const now=Date.now();let ok=true;
+  const byEl=o.querySelector("#a_by");
+  if(!byEl||!byEl.value){setFErr(byEl,"Please select "+(ph=="sam"?"Sampled By":ph=="inc"?"Incubated By":"Collected By")+".");ok=false}
+  if(mode=="col"){
+   const dt=rdt(o,"co"),coD=o.querySelector("#cod"),coT=o.querySelector("#cot");
+   if(!dt){setFErr(!dget(coD)?coD:coT,"Please enter Collection Date & Time.");ok=false}
+   else if(dt>now+MI){setFErr(coD,"Collection date/time cannot be in the future.");ok=false}
+   else if(s.inc&&s.inc.aend&&dt<s.inc.aend){setFErr(coD,"Collection cannot be before incubation ended ("+fT(s.inc.aend)+").");ok=false}
+   else if(s.inc&&s.inc.skipped&&s.sm&&s.sm.aend&&dt<s.sm.aend){setFErr(coD,"Collection cannot be before sampling ended ("+fT(s.sm.aend)+").");ok=false}
+   if(!ok)focusFirstErr(o);
+   return ok;
+  }
+  const st=rdt(o,"st"),stD=o.querySelector("#std"),stT=o.querySelector("#stt"),pl=rdur(o,"pl")*MI,plH=o.querySelector("#plh"),en=rdt(o,"en"),enD=o.querySelector("#end"),enT=o.querySelector("#ent");
+  if(!st){setFErr(!dget(stD)?stD:stT,"Please enter "+L+" Start Time.");ok=false}
+  else if(st>now+MI){setFErr(stD,L+" start cannot be in the future.");ok=false}
+  if(!(pl>0)){setFErr(plH,"Please enter Total "+L+" Time (greater than 0).");ok=false}
+  if(ph=="sam"){const ssEl=o.querySelector("#a_ss");if(!ssEl.value){setFErr(ssEl,"Please select Sampling State (At Rest or In Operation).");ok=false}}
+  else{
+   if(!sto||!sto.device){setFErr(o.querySelector("#a_sto"),"Please select Storage location and device using the Storage icon.");ok=false}
+   if(st&&s.sm&&s.sm.aend&&st<s.sm.aend){setFErr(stD,"Incubation cannot start before sampling ended ("+fT(s.sm.aend)+").");ok=false}
+  }
+  if(mode=="end"){
+   if(!en){setFErr(!dget(enD)?enD:enT,"Please enter "+L+" End Time.");ok=false}
+   else if(st&&en<st){setFErr(enD,L+" end cannot be before the start time.");ok=false}
+   else if(en>now+MI){setFErr(enD,L+" end cannot be in the future.");ok=false}
+   else if(st&&pl>0&&en-st<pl-MI){const ea=o.querySelector("#a_early");if(!ea||!ea.value.trim()){setFErr(ea,"Please enter Reason for Early End.");ok=false}}
+  }
+  if(!ok)focusFirstErr(o);
+  return ok;
+ }
  function commit(o,mode){
+  if(!chkAct(o,mode))return false;
   const now=Date.now(),by=o.querySelector("#a_by").value,rm=o.querySelector("#a_rem").value.trim(),ck=ckRead(o);
   if(mode=="col"){const dt=rdt(o,"co");
-   if(!dt){toast("Collection date and time are required");return false}
-   if(dt>now+MI){toast("Collection date/time cannot be in the future");return false}
-   if(s.inc&&s.inc.aend&&dt<s.inc.aend){toast("Collection cannot be before incubation ended ("+fT(s.inc.aend)+")");return false}
-    if(s.inc&&s.inc.skipped&&s.sm&&s.sm.aend&&dt<s.sm.aend){toast("Collection cannot be before sampling ended ("+fT(s.sm.aend)+")");return false}
    const gt=o.querySelector('input[name="a_ty"]:checked').value=="Group",to=o.querySelector(gt?"#a_to_g":"#a_to_u").value;s.cn={by,at:dt,to,ck,rem:rm};refCommit(s,RA);s.by=by;s.on=D(d8(dt));s.ctime=hhmm(dt);s.cAt=dt;s.stage="Collected";
    trl(s,"Sample collected"+(to?" – assigned to "+icLbl(to):""),by,dt);aud("Collection","Sample "+s.ar+" collected at "+s.loc);toast("Sample "+s.ar+" collected – moved to Sample Logging");render();return}
   const st=rdt(o,"st"),pl=rdur(o,"pl")*MI,en=rdt(o,"en");
-  if(!st){toast(L+" start date and time are required");return false}
-  if(st>now+MI){toast(L+" start cannot be in the future");return false}
-  if(!(pl>0)){toast("Enter the total "+L.toLowerCase()+" time");return false}
   let extra;
-  if(ph=="sam"){const tp=o.querySelector("#a_tp").value,hu=o.querySelector("#a_hu").value,ss=o.querySelector("#a_ss").value;if(!ss){toast("Select the sampling state – At Rest or In Operation");return false}const I=null;extra={loc:lid+" / "+pt,temp:tp.trim()===""?null:tp.trim(),hum:hu.trim()===""?null:hu.trim(),state:ss,instr:I?{id:I.id,n:I.n,cal:I.cal,due:I.due}:null}}
-  else{if(!sto||!sto.device){toast("Select the storage location and device using the Storage icon");return false}if(s.sm&&s.sm.aend&&st<s.sm.aend){toast("Incubation cannot start before sampling ended ("+fT(s.sm.aend)+")");return false}const shLbl=[sto.rack,sto.shelf,sto.pos].filter(Boolean).join(" · ")||sto.shelf||"";extra={id:sto.device,n:sto.deviceName||sto.device,temp:sto.temp||"",hrs:sto.hrs||INCUB[0].hrs,shelf:shLbl,storage:sto}}
+  if(ph=="sam"){const tp=o.querySelector("#a_tp").value,hu=o.querySelector("#a_hu").value,ss=o.querySelector("#a_ss").value;const I=null;extra={loc:lid+" / "+pt,temp:tp.trim()===""?null:tp.trim(),hum:hu.trim()===""?null:hu.trim(),state:ss,instr:I?{id:I.id,n:I.n,cal:I.cal,due:I.due}:null}}
+  else{const shLbl=[sto.rack,sto.shelf,sto.pos].filter(Boolean).join(" · ")||sto.shelf||"";extra={id:sto.device,n:sto.deviceName||sto.device,temp:sto.temp||"",hrs:sto.hrs||INCUB[0].hrs,shelf:shLbl,storage:sto}}
   const R=Object.assign({},rec,extra,{by,ck,rem:rm,start:st,plan:pl,end:st+pl});
   if(mode=="end"){
-   if(!en){toast(L+" end date and time are required");return false}
-   if(en<st){toast(L+" end cannot be before the start");return false}
-   if(en>now+MI){toast(L+" end cannot be in the future");return false}
-   const early=en-st<pl-MI?o.querySelector("#a_early").value.trim():"";if(en-st<pl-MI&&!early){toast("Reason for ending early is required");return false}
+   const early=en-st<pl-MI?o.querySelector("#a_early").value.trim():"";
    R.aend=en;R.end=en;if(early)R.early=early}
   if(ph=="sam"){s.sm=R;if(R.mb)s.media=R.mb;s.temp=R.temp;s.hum=R.hum;if(R.instr)syncInstr(s,R.instr,R.start,R.aend)}else{s.inc=R;syncInc(s,R)}
   refCommit(s,RA);
@@ -860,10 +1173,9 @@ SA.skipinc=s=>{
   +fld("Reason for Skipping",`<select class="i" id="sk_rs"><option value="">Select reason</option>${RS.map(x=>`<option>${esc(x)}</option>`).join("")}</select>`).replace('class="f"','class="f rq"')
   +fld("Skipped By",usel("sk_by",ME)).replace('class="f"','class="f rq"')
   +fld("Remarks",ta("sk_rem","Required when the reason is Other")),
-  [{t:"Skip Incubation",pre:o=>{const rs=o.querySelector("#sk_rs").value;return !!rs&&(!rs.startsWith("Other")||!!o.querySelector("#sk_rem").value.trim())},cf:{msg:`Skip the incubation of <b>${esc(s.ar)}</b> (${esc(s.m)}) and move it to Collection?<span class="cfs">This cannot be undone.</span>`},f:o=>{
+  [{t:"Skip Incubation",pre:o=>{clearFErrs(o);const rEl=o.querySelector("#sk_rs"),mEl=o.querySelector("#sk_rem"),rs=rEl.value,rm=mEl.value.trim();let ok=true;if(!rs){setFErr(rEl,"Please select Reason for Skipping.");ok=false}else if(rs.startsWith("Other")&&!rm){setFErr(mEl,"Please enter Remarks when the reason is Other.");ok=false}if(!ok)focusFirstErr(o);return ok},cf:{msg:`Skip the incubation of <b>${esc(s.ar)}</b> (${esc(s.m)}) and move it to Collection?<span class="cfs">This cannot be undone.</span>`},f:o=>{
    const rs=o.querySelector("#sk_rs").value,by=o.querySelector("#sk_by").value,rm=o.querySelector("#sk_rem").value.trim();
-   if(!rs){toast("Select the reason for skipping incubation");return false}
-   if(rs.startsWith("Other")&&!rm){toast("Enter the details in remarks when the reason is Other");return false}
+   if(!rs||(rs.startsWith("Other")&&!rm))return false;
    s.inc={skipped:1,reason:rs,rem:rm,by,at:Date.now()};s.stage="Collection";
    trl(s,"Incubation skipped – "+rs+(rm?" · "+rm:""),by);aud("Incubation","Incubation skipped for "+s.ar+" – "+rs);
    toast("Incubation skipped for "+s.ar+" – moved to Collection");render()}}]);widen()};
@@ -900,51 +1212,210 @@ const applyTpl=s=>{const ds=ensureDS(s);if(ds.tpl)return;ds.tpl=1;ds.inv=ds.inv|
 const rin=(t,key,v,dis)=>{const a=`data-k="${key}" class="i" ${dis?"disabled":""}`;v=v==null?"":v;return t=="ck"?`<select ${a}><option value=""></option>${["Done","Not Applicable"].map(x=>`<option ${v==x?"selected":""}>${x}</option>`).join("")}</select>`:t=="tm"?`<input type="time" ${a} value="${esc(v)}">`:t=="nm"?`<input type="number" step="any" ${a} value="${esc(v)}">`:`<input type="text" ${a} value="${esc(v)}" placeholder="Record observation">`};
 const nowLocal=()=>{const n=Date.now();return d8(n)+"T"+hhmm(n)};
 
+const INV_TYPES=[
+ {k:"med",m:"Media Management",t:"Media Management",p:"USG-MED-",inw:["INW-MP-1045","INW-MP-1046","INW-MP-1047","INW-MP-0988"],iss:["ISS-MED-2026-01","ISS-MED-2026-02","ISS-MED-2026-03"],items:()=>MEDIA.map(x=>({v:x.b,l:x.b+" · "+x.n}))},
+ {k:"chem",m:"Chemical/Reagent",t:"Chemical/Reagent",p:"USG-CHM-",inw:["INW-CHM-2601","INW-CHM-2602","INW-CHM-2603"],iss:["ISS-CHM-2601","ISS-CHM-2602","ISS-CHM-2603"],items:()=>[{v:"IPA-70",l:"Isopropyl Alcohol 70%"},{v:"ETH-70",l:"Ethanol 70% (Disinfectant)"},{v:"SAL-09",l:"Sterile Normal Saline 0.9%"},{v:"PW-STER",l:"Purified Water – Sterile"}]},
+ {k:"mat",m:"Material Mngt",t:"Material Management",p:"USG-MAT-",inw:["INW-MAT-2601","INW-MAT-2602","INW-MAT-2603"],iss:["ISS-MAT-2601","ISS-MAT-2602","ISS-MAT-2603"],items:()=>[{v:"SWB-ST",l:"Sterile Sampling Swabs"},{v:"GLV-NT",l:"Sterile Nitrile Gloves"},{v:"FLT-47",l:"Membrane Filter 0.45 µm (47 mm)"},{v:"TUB-DL",l:"Neutralising Diluent Tubes"}]},
+ {k:"ins",m:"Instrument Mngt",t:"Instrument Management",p:"USG-INS-",inw:[],iss:[],items:()=>INSTR.map(x=>({v:x.id,l:x.n+" ("+x.id+")"}))},
+ {k:"col",m:"Column Mngt",t:"Column Management",p:"USG-COL-",inw:["INW-COL-2601","INW-COL-2602"],iss:["ISS-COL-2601","ISS-COL-2602"],items:()=>[{v:"COL-C18",l:"C18 Analytical Column"},{v:"COL-C8",l:"C8 Guard Column"},{v:"COL-SEC",l:"SEC Column"}]},
+ {k:"vol",m:"Volumetric Sol",t:"Volumetric Solution",p:"USG-VOL-",inw:["INW-VOL-2601","INW-VOL-2602"],iss:["ISS-VOL-2601","ISS-VOL-2602"],items:()=>[{v:"VS-NAOH-01",l:"0.1N Sodium Hydroxide"},{v:"VS-HCL-01",l:"0.1N Hydrochloric Acid"},{v:"VS-EDTA",l:"0.05M Disodium EDTA"}]},
+ {k:"sol",m:"Solution Mngt",t:"Solution Management",p:"USG-SOL-",inw:["INW-SOL-2601","INW-SOL-2602"],iss:["ISS-SOL-2601","ISS-SOL-2602"],items:()=>[{v:"SOL-BUF7",l:"Phosphate Buffer pH 7.0"},{v:"SOL-RINS",l:"Fluid A Rinse Solution"},{v:"SOL-NEUT",l:"Letheen Broth Neutraliser"}]},
+ {k:"ref",m:"Reference Stds",t:"Reference Standards",p:"USG-REF-",inw:["INW-REF-2601","INW-REF-2602"],iss:["ISS-REF-2601","ISS-REF-2602"],items:()=>[{v:"RS-END",l:"Endotoxin Reference Std"},{v:"RS-GLU",l:"Glucose Reference Std"}]},
+ {k:"wrk",m:"Working Stds",t:"Working Standards",p:"USG-WRK-",inw:["INW-WRK-2601","INW-WRK-2602"],iss:["ISS-WRK-2601","ISS-WRK-2602"],items:()=>[{v:"WS-CTRL",l:"Positive Control Std"},{v:"WS-BLK",l:"Blank Control Std"}]},
+ {k:"cul",m:"Culture Usage",t:"Culture Usage",p:"USG-CUL-",inw:["INW-CUL-2601","INW-CUL-2602"],iss:["ISS-CUL-2601","ISS-CUL-2602"],items:()=>[{v:"ATCC-6538",l:"S. aureus (ATCC 6538)"},{v:"ATCC-6633",l:"B. subtilis (ATCC 6633)"},{v:"ATCC-10231",l:"C. albicans (ATCC 10231)"},{v:"ATCC-16404",l:"A. brasiliensis (ATCC 16404)"}]}
+];
+const invMeta=k=>INV_TYPES.find(x=>x.k==k)||INV_TYPES[0];
+const insTypeOf=id=>{const m=INSTR.find(x=>x.id==id);return!m?"--":m.k=="as"?"Air Sampler":m.k=="lf"?"Laminar Air Flow":m.k=="inc"?"Incubator":m.k=="pc"?"Particle Counter":m.k=="cc"?"Colony Counter":"Analytical Instrument"};
+const isInvSubmitted=it=>{if(!it)return false;if(it.submitted)return true;if(it.t=="med")return!!(it.b&&String(it.qty??"").trim()!=="");if(it.t=="ins")return!!(it.n&&it.uf&&it.s&&it.e);return!!(it.name&&String(it.qty??"").trim()!=="")};
+const INV_FOR=["Instrument Management","Sample Analysis","Test Analysis","Experiment Execution","Other Purposes"];
+const INV_ICO=`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+function openInvUsageModal(s,it,ro,onSave){
+ const meta=invMeta(it.t),isIns=it.t=="ins",isMed=it.t=="med",cat=it.cat||"New",cFor=it.uf||"Sample Analysis",today=TODAY;
+ const row=(lbl,ctrl,req)=>`<div class="f iu-f${req?" rq":""}"><label>${lbl}</label><div class="iu-ctrl">${ctrl}</div></div>`;
+ const items=meta.items(),curVal=isMed?it.b:isIns?it.n:(it.name||"");
+ const nameSel=`<select class="i" id="iu_name" ${ro?"disabled":""}><option value="">${esc(meta.t)} Name</option>${items.map(x=>`<option value="${esc(x.v)}" ${curVal==x.v?"selected":""}>${esc(x.l)}</option>`).join("")}</select>`;
+ const inwSel=`<select class="i" id="iu_inw" ${ro?"disabled":""}><option value="">${esc(meta.t)} Inward ID</option>${(isMed?MEDIA.map(x=>"INW-"+x.b):meta.inw).map(x=>`<option value="${esc(x)}" ${it.inw==x?"selected":""}>${esc(x)}</option>`).join("")}</select>`;
+ const issSel=`<select class="i" id="iu_iss" ${ro?"disabled":""}><option value="">${esc(meta.t)} Issuance ID</option>${meta.iss.map(x=>`<option value="${esc(x)}" ${it.iss==x?"selected":""}>${esc(x)}</option>`).join("")}</select>`;
+ const cu=(id,v)=>`<div class="cu"><input type="datetime-local" class="i" id="${id}" value="${esc(v||"")}" ${ro?"disabled":""}>${ro?"":`<button type="button" class="btn sm o" data-iucu="${id}">Current Date &amp; Time</button>`}</div>`;
+ const body=`<div class="iu-dlg">
+  <div class="iu-dlg-title">${esc(meta.t)} Usage</div>
+  ${row("Usage Category",`<div class="iu-rads">${["New","Existing"].map(x=>`<label><input type="radio" name="iu_cat" value="${x}" ${cat==x?"checked":""} ${ro?"disabled":""}><span>${x}</span></label>`).join("")}</div>`)}
+  ${row(meta.t+" Name",nameSel,1)}
+  ${isMed?row("Media Prep. ID",`<input class="i" id="iu_prep" readonly value="${esc(it.prep||"")}" placeholder="Auto-populated">`)+row("Media Inward ID",`<input class="i" id="iu_inw" readonly value="${esc(it.inw||"")}" placeholder="Auto-populated">`):""}
+  ${!isMed&&!isIns?row(meta.t+" Inward ID",inwSel)+row(meta.t+" Issuance ID",issSel):""}
+  ${isIns?row("Instrument Type",`<input class="i" id="iu_itype" readonly value="${esc(insTypeOf(it.n))}">`)+row("Calibration ID",`<input class="i" id="iu_cal" readonly value="${esc(it.cal||"")}" placeholder="Auto-populated">`)+row("Reference Report ID",`<input class="i" id="iu_ref" value="${esc(it.ref||"")}" placeholder="Enter Reference Report ID" ${ro?"disabled":""}>`):""}
+  ${row("Instrument Connectivity",`<label class="iu-chk"><input type="checkbox" id="iu_conn" ${it.conn?"checked":""} ${ro?"disabled":""}></label>`)}
+  ${isIns?row("Instrument Start Usage",cu("iu_s",it.s),1)+row("Instrument End Usage",cu("iu_e",it.e),1):row(isMed?"Quantity Consumed (plates)":"Quantity Consumed",`<input type="number" min="0" step="any" class="i" id="iu_qty" value="${esc(it.qty??"")}" placeholder="Enter Quantity Consumed." ${ro?"disabled":""}>`,1)+row("Consumed On",dpk("iu_on","",it.on||today,""),1)}
+  ${row("Consumed By",usel("iu_by",it.by||ME))}
+  <div class="f iu-f iu-top rq"><label>Consumed For</label><div class="iu-ctrl"><div class="iu-for">${INV_FOR.map(x=>`<label><input type="radio" name="iu_for" value="${x}" ${cFor==x?"checked":""} ${ro?"disabled":""}><span>${x}</span></label>`).join("")}</div></div></div>
+  ${row("Schedule ID",`<input class="i" readonly value="${esc(s.sch||"--")}">`)}
+  ${row("A.R. No. (Sample ID)",`<input class="i" readonly value="${esc(s.ar||"--")}">`)}
+ </div>`;
+ const ov=document.createElement("div");ov.className="ov iu-ov";
+ ov.innerHTML=`<div class="md iu-md"><h3>InventoryUsage</h3><div class="bd iu-bd">${body}</div><div class="ft iu-ft"><button type="button" class="btn g" id="iu_cn">Cancel</button>${ro?"":`<button type="button" class="btn" id="iu_sv">Submit</button>`}</div></div>`;
+ document.body.append(ov);
+ if(ro){const by=ov.querySelector("#iu_by");if(by)by.disabled=true;const d=ov.querySelector("#iu_on");if(d)d.disabled=true}
+ const close=()=>ov.remove();
+ ov.querySelector("#iu_cn").onclick=close;
+ ov.querySelectorAll("[data-iucu]").forEach(b=>b.onclick=()=>{const inp=ov.querySelector("#"+b.dataset.iucu);inp.value=nowLocal();clearFieldErr(inp)});
+ const nm=ov.querySelector("#iu_name");
+ if(nm&&isMed)nm.onchange=()=>{const v=nm.value;ov.querySelector("#iu_prep").value=v?"MPR-"+v.slice(3):"";ov.querySelector("#iu_inw").value=v?"INW-"+v:""};
+ if(nm&&isIns)nm.onchange=()=>{const v=nm.value,m=INSTR.find(x=>x.id==v);ov.querySelector("#iu_cal").value=m?m.cal:"";ov.querySelector("#iu_itype").value=insTypeOf(v)};
+ const sv=ov.querySelector("#iu_sv");
+ if(sv)sv.onclick=()=>{
+  clearFErrs(ov);let ok=true;
+  const nEl=ov.querySelector("#iu_name"),v=nEl.value;
+  if(!v){setFErr(nEl,"Please select "+meta.t+" Name.");ok=false}
+  if(isIns){
+   const sEl=ov.querySelector("#iu_s"),eEl=ov.querySelector("#iu_e");
+   if(!sEl.value){setFErr(sEl,"Please enter Instrument Start Usage.");ok=false}
+   if(!eEl.value){setFErr(eEl,"Please enter Instrument End Usage.");ok=false}
+   else if(sEl.value&&eEl.value<sEl.value){setFErr(eEl,"Instrument End Usage cannot be before Start Usage.");ok=false}
+  }else{
+   const qEl=ov.querySelector("#iu_qty"),qv=qEl.value.trim();
+   if(qv===""||isNaN(+qv)||+qv<=0){setFErr(qEl,"Please enter a valid Quantity Consumed.");ok=false}
+   const oEl=ov.querySelector("#iu_on");if(!dget(oEl)){setFErr(oEl,"Please select Consumed On date.");ok=false}
+  }
+  const forEl=ov.querySelector('input[name="iu_for"]:checked');
+  if(!forEl){setFErr(ov.querySelector(".iu-for"),"Please select Consumed For.");ok=false}
+  if(!ok){focusFirstErr(ov);return}
+  const next=Object.assign({},it,{
+   cat:(ov.querySelector('input[name="iu_cat"]:checked')||{}).value||"New",
+   conn:!!ov.querySelector("#iu_conn").checked,
+   by:ov.querySelector("#iu_by").value||ME,
+   uf:forEl.value,
+   usg:it.usg||(meta.p+p4(++seq.usg)),
+   submitted:true,
+   subAt:fmt()
+  });
+  if(isMed){next.b=v;next.prep=ov.querySelector("#iu_prep").value;next.inw=ov.querySelector("#iu_inw").value;next.qty=ov.querySelector("#iu_qty").value.trim();next.on=dget(ov.querySelector("#iu_on"))}
+  else if(isIns){next.n=v;next.cal=ov.querySelector("#iu_cal").value;next.ref=ov.querySelector("#iu_ref").value.trim();next.s=ov.querySelector("#iu_s").value;next.e=ov.querySelector("#iu_e").value;next.lk=1}
+  else{next.name=v;next.nameLbl=(items.find(x=>x.v==v)||{}).l||v;next.inw=ov.querySelector("#iu_inw").value;next.iss=ov.querySelector("#iu_iss").value;next.qty=ov.querySelector("#iu_qty").value.trim();next.on=dget(ov.querySelector("#iu_on"))}
+  onSave(next);close()
+ };
+}
+
+const fmtUp=(d=new Date())=>fmt(d).replace(/-([A-Za-z]{3})-/,(m,x)=>"-"+x.toUpperCase()+"-");
+const upMon=v=>v?String(v).replace(/-([A-Za-z]{3})-/,(m,x)=>"-"+x.toUpperCase()+"-"):"--";
+const dsFieldId=k=>{const m=/^(sam|inc|col)(\d+)$/.exec(String(k||""));if(!m)return String(k||"--");return({sam:"B",inc:"C",col:"D"}[m[1]]||m[1].toUpperCase())+"."+(+m[2]+1)};
+const ensureDsAudit=(s,ds)=>{
+ ds.audit=ds.audit||[];
+ if(!ds.audit.length&&ds.rec){
+  const T=dsTpl(s),by=s.rdBy||(s.sm&&s.sm.by)||s.by||ME,on=upMon((ds.log&&ds.log[0]&&ds.log[0].t)||s.logOn||fmtUp());
+  ["sam","inc","col"].forEach(ph=>(T.steps[ph]||[]).forEach((r,i)=>{const v=ds.rec[ph+i];if(v!=null&&String(v).trim()!=="")ds.audit.push({fid:dsFieldId(ph+i),oldV:"--",newV:String(v),reason:"--",by,on})}));
+ }
+ return ds.audit;
+};
+const invAuditDiff=(ds,prev,next,reason)=>{
+ ds.audit=ds.audit||[];
+ const fields=next.t=="ins"?[["n","Instrument"],["ref","Ref Report ID"],["uf","Consumed For"],["s","Start Usage"],["e","End Usage"],["cat","Category"]]
+  :next.t=="med"?[["b","Media Name"],["prep","Prep ID"],["inw","Inward ID"],["qty","Qty Consumed"],["on","Consumed On"],["uf","Consumed For"],["cat","Category"]]
+  :[["name","Name"],["inw","Inward ID"],["iss","Issuance ID"],["qty","Qty Consumed"],["on","Consumed On"],["uf","Consumed For"],["cat","Category"]];
+ const on=fmtUp(),isNew=!prev||!prev.submitted;
+ fields.forEach(([k,lbl])=>{
+  const ov=prev&&prev[k]!=null?String(prev[k]).trim():"",nv=next[k]!=null?String(next[k]).trim():"";
+  if(ov!==nv&&(nv!==""||ov!==""))ds.audit.push({fid:next.id+" · "+lbl,oldV:ov===""||isNew?"--":ov,newV:nv===""?"--":nv,reason:isNew||ov===""?"--":(reason||"Updated"),by:ME,on});
+ });
+};
+const eventLogRows=(s,ds)=>{
+ const rows=[];
+ if(s.sm&&s.sm.by&&s.sm.start)rows.push({ev:"Sampled By",sig:"--",nm:s.sm.by,dt:upMon(fT(s.sm.aend||s.sm.start)),dec:"Submitted",com:s.sm.rem||"Sampling Completed"});
+ if(s.inc&&s.inc.by&&s.inc.start&&!s.inc.skipped)rows.push({ev:"Incubated By",sig:"--",nm:s.inc.by,dt:upMon(fT(s.inc.aend||s.inc.start)),dec:"Submitted",com:"Incubation Completed"});
+ if(s.rdBy)rows.push({ev:"Submitted By",sig:"--",nm:s.rdBy,dt:upMon(s.logOn||(s.cn&&s.cn.at?fT(s.cn.at):"")),dec:"Submitted",com:"Submitted By Analyst"});
+ else if(s.cn&&s.cn.by)rows.push({ev:"Submitted By",sig:"--",nm:s.cn.by,dt:upMon(s.cn.at?fT(s.cn.at):""),dec:"Submitted",com:"Submitted By Analyst"});
+ if(s.valBy)rows.push({ev:"Reviewed by",sig:"--",nm:s.valBy,dt:upMon(s.valOn||""),dec:"Approved",com:"Approved"});
+ if(s.appBy)rows.push({ev:"Approved By",sig:"--",nm:s.appBy,dt:upMon(s.appOn||""),dec:"Approved",com:"Approved"});
+ (ds.log||[]).forEach(r=>{
+  const a=String(r.a||""),dec=a==="Printed"?"Printed":/submitted/i.test(a)?"Submitted":/modified/i.test(a)?"Modified":"Saved";
+  const ev=a==="Printed"?"Printed By":/usage/i.test(a)?"Inventory Updated":/modified/i.test(a)?"Modified By":"Saved By";
+  rows.push({ev,sig:"--",nm:r.u||"--",dt:upMon(r.t||""),dec,com:a||"--"});
+ });
+ return rows;
+};
+
 function openDS(s,edit){
  applyTpl(s);
  if(edit&&SENT.includes(s.stage))edit=false; /* once logged and sent to review, the datasheet is locked for everyone downstream */
- const CP=S2P[s.stage]||"col",CI=PHI[CP],isLK=q=>!!(q.lk||q.src||(PHI[q.ph||"sam"]<CI&&!(q.req&&!q.ph&&!(q.b||q.n)))),T=dsTpl(s),ds=ensureDS(s),k=stIdx(s),W=JSON.parse(JSON.stringify(ds.inv||[])),RD=JSON.parse(JSON.stringify(ds.refs||[])),cnt=t=>W.filter(x=>x.t==t).length;
- const sec=(ph,title)=>{const en=edit;if(ph=="inc"&&(!T.steps.inc.length||(s.inc&&s.inc.skipped)))return`<h4 class="dsh">${title}</h4><div class="flow">Not applicable – ${s.inc&&s.inc.skipped?"incubation was skipped"+(s.inc.reason?" ("+esc(s.inc.reason)+")":""):"this method is not incubated"}.</div>`;return`<h4 class="dsh">${title}</h4><table class="dst"><thead><tr><th style="width:56px">Step</th><th>Activity</th><th style="width:34%">Observation / Record</th></tr></thead><tbody>${T.steps[ph].map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r[0])}</td><td>${rin(r[1],ph+i,ds.rec[ph+i],!en)}</td></tr>`).join("")}</tbody></table>`};
- const fi=(l,c,w2)=>`<div class="${w2?"w2":""}"><label>${l}</label>${c}</div>`,rd=v=>`<input class="i" readonly value="${esc(v||"")}">`,dis=edit?"":"disabled";
- const invH=(it,i)=>{const LK=isLK(it),dn=edit&&!LK?"":"disabled",hd=`<div class="inv-h"><span><b>${it.t=="med"?"Media Management":"Instrument Management"}</b> <em>[${it.id}]</em></span>${edit&&!LK&&!it.req?`<button type="button" class="btn sm rd" data-rm="${i}">Remove</button>`:edit&&!LK?`<span class="sm2" data-lkn="1">Required by worksheet – to be completed before result submission</span>`:LK?`<span class="sm2" data-lkn="1">${PHI[it.ph||"sam"]<CI?"Submitted in "+PHN[it.ph||"sam"]:it.t=="med"?"Submitted for usage":"Usage started"} – cannot be removed</span>`:""}</div>`;
-  if(it.t=="med")return`<div class="inv" data-ix="${i}">${hd}<div class="inv-g">${fi("Name",`<select class="i" data-f="b" ${dn}><option value="">Select media</option>${MEDIA.map(m=>`<option value="${m.b}" ${it.b==m.b?"selected":""}>${m.b} · ${esc(m.n)}</option>`).join("")}</select>`,1)}${fi("Media Prep. ID",rd(it.prep))}${fi("Inward ID",rd(it.inw))}${fi("Usage ID",rd(it.usg))}${fi("Usg. Qty (plates)",`<input type="number" min="0" step="any" class="i" data-f="qty" value="${esc(it.qty??"")}" ${dis}>`)}</div></div>`;
-  const cu=f=>`<div class="cu"><input type="datetime-local" class="i" data-f="${f}" value="${esc(it[f]||"")}" ${f=="s"&&LK&&it.s?"disabled":dis}>${edit&&!(f=="s"&&LK&&it.s)?`<button type="button" class="btn" data-cu="${f}">Current Date &amp; Time</button>`:""}</div>`;
-  return`<div class="inv" data-ix="${i}">${hd}<div class="inv-g">${fi("Name",`<select class="i" data-f="n" ${dn}><option value="">Select instrument</option>${INSTR.map(m=>`<option value="${m.id}" ${it.n==m.id?"selected":""}>${esc(m.n)}</option>`).join("")}</select>`,1)}${fi("Ins. ID",rd(it.n))}${fi("Cal. ID",rd(it.cal))}${fi("Usage ID",rd(it.usg))}${fi("Instrument Used By",rd(ME))}${fi("Reference Report ID",`<input class="i" data-f="ref" value="${esc(it.ref||"")}" placeholder="Enter Reference Report ID" ${dis}>`)}${fi("Used For",`<select class="i" data-f="uf" ${dis}>${["Sample Analysis","Instrument Management"].map(x=>`<option ${it.uf==x?"selected":""}>${x}</option>`).join("")}</select>`)}${fi("Instrument Start Usage",cu("s"),1)}${fi("Instrument End Usage",cu("e"),1)}</div></div>`};
- const body=`<div class="dsd"><div class="dsprn"></div>${kv([["Datasheet ID",`<b>${esc(T.id)}</b><span class="sm2" style="display:block">${esc(dsDesc(s))}</span>`],["Datasheet",esc(T.nm)],["Sample ID",`<b>${esc(s.ar)}</b>`],["Monitoring Method",esc(s.m)],["Sampling Point",hierBtn(s,esc(s.loc))],["Access",edit?"Editable (audit-trailed)":"Read-only"]])}
-<h4 class="dsh">A. Details</h4><table class="dst"><tbody>${[["Monitoring location",lk(PI(s.loc).loc)],["Grade/ISO",esc(s.g)],...T.det.map(x=>[x[0],esc(x[1])])].map(r=>`<tr><td style="width:34%;text-align:left">${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</tbody></table>
+ const CP=S2P[s.stage]||"col",CI=PHI[CP],isLK=q=>!!(q.lk||q.src||(PHI[q.ph||"sam"]<CI&&!(q.req&&!q.ph&&!(q.b||q.n||q.name)))),T=dsTpl(s),ds=ensureDS(s),k=stIdx(s),W=JSON.parse(JSON.stringify(ds.inv||[])),RD=JSON.parse(JSON.stringify(ds.refs||[])),cnt=t=>W.filter(x=>x.t==t).length;
+ ensureDsAudit(s,ds);
+ const sec=(ph,title)=>{const en=edit;if(ph=="inc"&&(!T.steps.inc.length||(s.inc&&s.inc.skipped)))return`<h4 class="dsh">${title}:</h4><div class="ds-note">Not applicable – ${s.inc&&s.inc.skipped?"incubation was skipped"+(s.inc.reason?" ("+esc(s.inc.reason)+")":""):"this method is not incubated"}.</div>`;const sub=ph=="sam"?`Monitoring Method: <span class="ds-ibox">${esc(s.m||"--")}</span> &nbsp;·&nbsp; Sample ID: <span class="ds-ibox">${esc(s.ar||"--")}</span>`:ph=="inc"?`Incubation Record &nbsp;·&nbsp; Sample ID: <span class="ds-ibox">${esc(s.ar||"--")}</span>`:`Collection Record &nbsp;·&nbsp; Sample ID: <span class="ds-ibox">${esc(s.ar||"--")}</span>`;return`<h4 class="dsh">${title}:</h4><table class="dst ds-tbl"><thead><tr><th style="width:56px">Step</th><th>Activity</th><th style="width:36%">Observation / Record</th></tr></thead><tbody><tr class="ds-subrow"><td colspan="3">${sub}</td></tr>${T.steps[ph].map((r,i)=>`<tr><td>${i+1}.</td><td>${esc(r[0])}</td><td class="ds-valc">${rin(r[1],ph+i,ds.rec[ph+i],!en)}</td></tr>`).join("")}</tbody></table>`};
+ const invCard=(it,i)=>{
+  const meta=invMeta(it.t),subm=isInvSubmitted(it),LK=isLK(it),cat=it.cat||"New",fDT=v=>v?fT(new Date(v).getTime()):"--";
+  let rows="";
+  if(it.t=="ins"){
+   const nm=(INSTR.find(x=>x.id==it.n)||{}).n;
+   rows=`<tr><td class="iu-k">Instrument Usage ID</td><td class="iu-v">${esc(it.usg||"--")}</td><td class="iu-k">Instrument Type</td><td class="iu-v">${esc(insTypeOf(it.n))}</td></tr>
+    <tr><td class="iu-k">Instrument Name (ID)</td><td class="iu-v">${esc(nm?nm+"("+it.n+")":it.n||"--")}</td><td class="iu-k">Reference Report ID</td><td class="iu-v">${esc(it.ref||"--")}</td></tr>
+    <tr><td class="iu-k">Used For</td><td class="iu-v">${esc(it.uf||"--")}</td><td class="iu-k">Instrument Start Usage</td><td class="iu-v">${esc(fDT(it.s))}</td></tr>
+    <tr><td class="iu-k">Instrument End Usage</td><td class="iu-v">${esc(fDT(it.e))}</td><td class="iu-k">A.R. No.</td><td class="iu-v">${esc(s.ar||"--")}</td></tr>`;
+  }else if(it.t=="med"){
+   const md=MEDIA.find(x=>x.b==it.b);
+   rows=`<tr><td class="iu-k">Media Usage ID</td><td class="iu-v">${esc(it.usg||"--")}</td><td class="iu-k">Media Name</td><td class="iu-v">${esc(md?md.b+" · "+md.n:it.b||"--")}</td></tr>
+    <tr><td class="iu-k">Media Prep. ID</td><td class="iu-v">${esc(it.prep||"--")}</td><td class="iu-k">Inward ID</td><td class="iu-v">${esc(it.inw||"--")}</td></tr>
+    <tr><td class="iu-k">Quantity Consumed (plates)</td><td class="iu-v">${esc(it.qty??"--")}</td><td class="iu-k">Consumed On</td><td class="iu-v">${esc(it.on?D(it.on):"--")}</td></tr>
+    <tr><td class="iu-k">Consumed By</td><td class="iu-v">${esc(it.by||"--")}</td><td class="iu-k">A.R. No.</td><td class="iu-v">${esc(s.ar||"--")}</td></tr>`;
+  }else{
+   rows=`<tr><td class="iu-k">${esc(meta.t)} Usage ID</td><td class="iu-v">${esc(it.usg||"--")}</td><td class="iu-k">Inward ID</td><td class="iu-v">${esc(it.inw||"--")}</td></tr>
+    <tr><td class="iu-k">${esc(meta.t)} Name</td><td class="iu-v">${esc(it.nameLbl||it.name||"--")}</td><td class="iu-k">Issuance ID</td><td class="iu-v">${esc(it.iss||"--")}</td></tr>
+    <tr><td class="iu-k">Quantity Consumed</td><td class="iu-v">${esc(it.qty??"--")}</td><td class="iu-k">Consumed On</td><td class="iu-v">${esc(it.on?D(it.on):"--")}</td></tr>
+    <tr><td class="iu-k">Consumed For</td><td class="iu-v">${esc(it.uf||"--")}</td><td class="iu-k">A.R. No.</td><td class="iu-v">${esc(s.ar||"--")}</td></tr>`;
+  }
+  return`<div class="iu-card" data-ix="${i}"><div class="iu-hd"><span class="iu-ttl">${esc(meta.t)} (${esc(cat)})</span><span class="iu-col">:</span><button type="button" class="iu-open" data-iuo="${i}" title="${edit?"Open "+esc(meta.t)+" Usage":"View "+esc(meta.t)+" Usage"}">${INV_ICO}</button><span class="iu-st ${subm?"sub":"pend"}">${subm?"Submitted":"Pending Approval"}</span>${edit&&!LK&&!it.req?`<button type="button" class="btn sm rd iu-rm" data-rm="${i}">Remove</button>`:""}</div><table class="iu-tbl"><tbody>${rows}</tbody></table></div>`;
+ };
+ const invMenu=edit?`<div class="iu-ddw"><button type="button" class="iu-ddbtn" id="iu_ddbtn">Inventories ${ic("cd")}</button><div class="iu-menu" id="iu_menu" hidden>${INV_TYPES.map(x=>`<button type="button" class="iu-mitem" data-addk="${x.k}">${esc(x.m)}</button>`).join("")}</div></div>`:"";
+ const body=`<div class="ds-sheet"><div class="dsd ds-paper"><div class="dsprn"></div>
+<div class="ds-doc-hd"><div class="ds-doc-title">${esc(T.nm)}:</div><div class="ds-doc-meta"><span>Datasheet ID: <span class="ds-ibox">${esc(T.id)}</span></span><span>Sample ID: <span class="ds-ibox">${esc(s.ar)}</span></span><span>Access: <span class="ds-ibox">${edit?"Editable (audit-trailed)":"Read-only"}</span></span></div><div class="ds-doc-desc">${esc(dsDesc(s))}</div></div>
+<h4 class="dsh">A. Details:</h4><table class="dst ds-tbl ds-det"><thead><tr><th style="width:32%">Parameter</th><th style="width:38%">Value</th><th style="width:30%">Reference / Note</th></tr></thead><tbody><tr class="ds-subrow"><td colspan="3">Sampling Point: <span class="ds-ibox">${hierBtn(s,esc(s.loc))}</span> &nbsp;·&nbsp; Grade/ISO: <span class="ds-ibox">${esc(s.g)}</span></td></tr><tr><td>Monitoring Location</td><td class="ds-valc"><span class="ds-box">${lk(PI(s.loc).loc)}</span></td><td>Approved monitoring area</td></tr><tr><td>Monitoring Method</td><td class="ds-valc"><span class="ds-box">${esc(s.m)}</span></td><td>As per schedule</td></tr>${T.det.map(x=>`<tr><td>${esc(x[0])}</td><td class="ds-valc"><span class="ds-box">${esc(x[1])}</span></td><td>Method requirement</td></tr>`).join("")}</tbody></table>
 ${sec("sam","B. Sampling and exposure procedure")}${sec("inc","C. Incubation procedure")}${sec("col","D. Collection procedure")}
-<h4 class="dsh">Use of Inventory</h4>${edit?`<div class="dsa"><select class="i" id="ds_add"><option value="">Select inventory type</option><option value="med">Media Management</option><option value="ins">Instrument Management</option></select><button type="button" class="btn" id="ds_addb">Add</button></div>`:""}<div id="ds_inv"></div>
-<h4 class="dsh">Reference Documents</h4>${edit?`<div class="dsa"><input type="file" id="ds_rf" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg"><span class="sm2">Optional · PDF, Word, Excel, CSV, text or image · up to 5 MB each</span></div>`:""}<div id="ds_refs"></div>
-<h4 class="dsh">Datasheet History</h4><div id="ds_log"></div></div>`;
+<div class="iu-sec"><div class="iu-sec-hd"><h4 class="dsh iu-h4">Inventory Usage</h4>${invMenu}</div><div id="ds_inv"></div></div>
+<h4 class="dsh">Reference Documents:</h4>${edit?`<div class="dsa"><input type="file" id="ds_rf" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg"><span class="sm2">Optional · PDF, Word, Excel, CSV, text or image · up to 5 MB each</span></div>`:""}<div id="ds_refs"></div>
+<details class="ds-alog"><summary><span class="ds-alog-t">Results Audit Log <span class="ds-alog-cnt" id="ds_alog_cnt">(0)</span></span><svg class="ds-alog-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary><div class="ds-alog-bd" id="ds_alog"></div></details>
+<div class="ds-elog"><h4 class="ds-elog-h">Event Log</h4><div class="ds-elog-wrap" id="ds_log"></div></div></div></div>`;
  const prBtn={t:"Print Datasheet",f:o=>{const pb=o.querySelector(".dsprn");if(pb)pb.textContent="Printed by "+ME+" on "+fmt();ds.log.push({a:"Printed",u:ME,t:fmt()});paintLog();aud("Datasheet","Datasheet "+T.id+" printed for "+s.ar);o.classList.add("pdsx");document.body.classList.add("pds");try{doPrint()}finally{document.body.classList.remove("pds");o.classList.remove("pdsx")}return false}};
  modal("Datasheet – "+esc(T.id)+" ("+esc(dsDesc(s))+") · "+esc(s.ar),(edit?"":`<div class="flow dsro">Read-only view. Every value here was entered during Sampling, Incubation and Sample Logging; nothing can be entered, updated or submitted from this screen.</div>`)+body,edit?[{t:"Save Datasheet",f:o=>{
-  for(const it of W){if(it.t=="ins"&&it.s&&it.e&&it.e<it.s){toast("Instrument end usage cannot be before start usage");return false}} /* nothing is mandatory while saving – completeness is enforced only when the result is submitted in Sample Logging */
+  clearFErrs(o);let invOk=true;W.forEach((it,ix)=>{if(it.t=="ins"&&it.s&&it.e&&it.e<it.s){setBlkErr(o.querySelector('.iu-card[data-ix="'+ix+'"]'),"Instrument end usage cannot be before start usage.");invOk=false}});if(!invOk){focusFirstErr(o);return false} /* nothing is mandatory while saving – completeness is enforced only when the result is submitted in Sample Logging */
   W.forEach(it=>{if(it.t=="ins"&&it.s)it.lk=1});
-  let ch=0;o.querySelectorAll("[data-k]").forEach(x=>{if(x.disabled)return;if((ds.rec[x.dataset.k]||"")!==x.value){ds.rec[x.dataset.k]=x.value;ch++}});
+  const phLabel=S2P[s.stage]?PHN[S2P[s.stage]]:"Collection",nowA=fmtUp();
+  let ch=0;o.querySelectorAll("[data-k]").forEach(x=>{if(x.disabled)return;const prev=ds.rec[x.dataset.k]||"";if(prev!==x.value){ds.audit.push({fid:dsFieldId(x.dataset.k),oldV:prev===""?"--":String(prev),newV:x.value===""?"--":String(x.value),reason:prev===""?"--":"Modified during "+phLabel,by:ME,on:nowA});ds.rec[x.dataset.k]=x.value;ch++}});
   if(JSON.stringify(ds.inv||[])!==JSON.stringify(W)){ds.inv=W;ch++}
   {const oi=(ds.refs||[]).map(r=>r.id),ni=RD.map(r=>r.id);if(JSON.stringify(oi)!==JSON.stringify(ni)){RD.filter(r=>!oi.includes(r.id)).forEach(r=>aud("Datasheet","Reference document "+r.name+" uploaded for "+s.ar));(ds.refs||[]).filter(r=>!ni.includes(r.id)).forEach(r=>aud("Datasheet","Reference document "+r.name+" removed for "+s.ar));ds.refs=RD;ch++}}
   if(!ch){toast("No changes to save");return false}
-  ds.v++;ds.log.push({a:(ds.v==1?"Entries saved":"Modified")+" during "+(S2P[s.stage]?PHN[S2P[s.stage]]:"Collection"),u:ME,t:fmt()});trl(s,"Datasheet "+T.id+" "+(ds.v==1?"entries saved":"modified")+" ("+PHN[S2P[s.stage]||"col"]+")",ME);aud("Datasheet","Datasheet "+T.id+" updated for "+s.ar);toast("Datasheet saved");document.dispatchEvent(new Event("dssaved"));render()}},prBtn]:[prBtn]);
+  ds.v++;ds.log.push({a:(ds.v==1?"Entries saved":"Modified")+" during "+phLabel,u:ME,t:fmt()});trl(s,"Datasheet "+T.id+" "+(ds.v==1?"entries saved":"modified")+" ("+phLabel+")",ME);aud("Datasheet","Datasheet "+T.id+" updated for "+s.ar);toast("Datasheet saved");document.dispatchEvent(new Event("dssaved"));render()}},prBtn]:[prBtn]);
  widen();const o=lastModal();
- const paintLog=()=>{o.querySelector("#ds_log").innerHTML=`<table class="mini"><thead><tr><th>Action</th><th>User</th><th>Date / Time</th></tr></thead><tbody>${(ds.log||[]).map(r=>`<tr><td>${esc(r.a)}</td><td>${esc(r.u)}</td><td>${esc(r.t)}</td></tr>`).join("")||`<tr><td colspan="3" class="empty">No entries yet</td></tr>`}</tbody></table>`};
- const paint=()=>{o.querySelector("#ds_inv").innerHTML=W.length?W.map(invH).join(""):`<div class="sm2">No inventory added.</div>`};
+ const paintLog=()=>{const er=eventLogRows(s,ds);o.querySelector("#ds_log").innerHTML=`<table class="ds-elog-tbl"><thead><tr><th>Event</th><th>Digital Signature</th><th>Name</th><th>Date &amp; Time</th><th>Decision</th><th>Comments</th></tr></thead><tbody>${er.map(r=>`<tr><td>${esc(r.ev)}</td><td>${esc(r.sig)}</td><td>${esc(r.nm)}</td><td>${esc(r.dt)}</td><td>${esc(r.dec)}</td><td>${esc(r.com)}</td></tr>`).join("")||`<tr><td colspan="6" class="empty">No events recorded yet</td></tr>`}</tbody></table>`};
+ const paintAudit=()=>{const ar=ds.audit||[];const cntEl=o.querySelector("#ds_alog_cnt");if(cntEl)cntEl.textContent="("+ar.length+")";o.querySelector("#ds_alog").innerHTML=`<table class="ds-alog-tbl"><thead><tr><th>Field ID</th><th>Old Value</th><th>New Value</th><th>Reasons for Change</th><th>Submitted By</th><th>Submitted On</th></tr></thead><tbody>${ar.map(r=>`<tr><td>${esc(r.fid)}</td><td>${esc(r.oldV)}</td><td>${esc(r.newV)}</td><td>${esc(r.reason)}</td><td>${esc(r.by)}</td><td>${esc(r.on)}</td></tr>`).join("")||`<tr><td colspan="6" class="empty">No field changes recorded yet</td></tr>`}</tbody></table>`};
+ const paint=()=>{o.querySelector("#ds_inv").innerHTML=W.length?W.map(invCard).join(""):`<div class="ds-note">No inventory added.</div>`};
  paint();
  paintLog();
+ paintAudit();
  const fsz=n=>n>1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.round(n/1024))+" KB";
- const paintRefs=()=>{o.querySelector("#ds_refs").innerHTML=RD.length?`<table class="mini"><thead><tr><th>Reference ID</th><th>Document</th><th>Size</th><th>Uploaded By / On</th><th>Activity</th>${edit?"<th></th>":""}</tr></thead><tbody>${RD.map((r,i)=>`<tr><td>${esc(r.id)}</td><td><a href="${r.data}" download="${esc(r.name)}">${esc(r.name)}</a></td><td>${fsz(r.size)}</td><td>${esc(r.by)} · ${esc(r.at)}</td><td>${esc(PHN[r.ph]||"")}</td>${edit?`<td>${PHI[r.ph]<CI?'<span class="sm2">Locked</span>':`<button type="button" class="btn sm rd" data-rr="${i}">Remove</button>`}</td>`:""}</tr>`).join("")}</tbody></table>`:`<div class="sm2">No reference documents uploaded.</div>`};
+ const paintRefs=()=>{o.querySelector("#ds_refs").innerHTML=RD.length?`<table class="mini ds-tbl"><thead><tr><th>Reference ID</th><th>Document</th><th>Size</th><th>Uploaded By / On</th><th>Activity</th>${edit?"<th></th>":""}</tr></thead><tbody>${RD.map((r,i)=>`<tr><td>${esc(r.id)}</td><td><a href="${r.data}" download="${esc(r.name)}">${esc(r.name)}</a></td><td>${fsz(r.size)}</td><td>${esc(r.by)} · ${esc(r.at)}</td><td>${esc(PHN[r.ph]||"")}</td>${edit?`<td>${PHI[r.ph]<CI?'<span class="sm2">Locked</span>':`<button type="button" class="btn sm rd" data-rr="${i}">Remove</button>`}</td>`:""}</tr>`).join("")}</tbody></table>`:`<div class="ds-note">No reference documents uploaded.</div>`};
  paintRefs();
-  if(!edit)return;
+ const syncInvNow=(msg)=>{ds.inv=JSON.parse(JSON.stringify(W));ds.v++;ds.log.push({a:msg,u:ME,t:fmt()});aud("Datasheet",msg+" for "+s.ar);paint();paintLog();paintAudit();document.dispatchEvent(new Event("dssaved"));render()};
+ o.addEventListener("click",e=>{
+  const op=e.target.closest("[data-iuo]");
+  if(op){const ix=+op.dataset.iuo,cur=W[ix];if(!cur)return;openInvUsageModal(s,cur,!edit,next=>{if(!next.ph)next.ph=CP;invAuditDiff(ds,cur,next,"Modified in Inventory Usage");W[ix]=next;syncInvNow(invMeta(next.t).t+" usage submitted ["+next.id+"]");toast(invMeta(next.t).t+" usage submitted.")});return}
+  const dd=o.querySelector("#iu_menu");
+  if(dd&&!dd.hidden&&!e.target.closest(".iu-ddw"))dd.hidden=true;
+ });
+ if(!edit)return;
+ const ddb=o.querySelector("#iu_ddbtn"),ddm=o.querySelector("#iu_menu");
+ if(ddb&&ddm){
+  ddb.onclick=e=>{e.stopPropagation();ddm.hidden=!ddm.hidden};
+  ddm.querySelectorAll("[data-addk]").forEach(btn=>btn.onclick=()=>{
+   ddm.hidden=true;
+   const t=btn.dataset.addk,pfx=invMeta(t).t.split(/[\s/]/)[0].slice(0,3).toUpperCase();
+   const draft=t=="med"?{t,ph:CP,id:"EM/MED/"+(cnt("med")+1),b:"",prep:"",inw:"",usg:"",qty:"1",cat:"New",uf:"Sample Analysis",on:TODAY}
+    :t=="ins"?{t,ph:CP,id:"EM/INS/"+(cnt("ins")+1),n:"",cal:"",usg:"",ref:"",uf:"Sample Analysis",s:"",e:"",cat:"New"}
+    :{t,ph:CP,id:"EM/"+pfx+"/"+(cnt(t)+1),name:"",nameLbl:"",inw:"",iss:"",usg:"",qty:"",on:TODAY,uf:"Sample Analysis",cat:"New"};
+   openInvUsageModal(s,draft,false,next=>{invAuditDiff(ds,null,next,"");W.push(next);syncInvNow(invMeta(t).t+" usage added & submitted ["+next.id+"]");toast(invMeta(t).t+" usage added and submitted.")});
+  });
+ }
  o.querySelector("#ds_rf").onchange=e=>{[...e.target.files].forEach(f=>{const ext=(f.name.split(".").pop()||"").toLowerCase();if(!["pdf","doc","docx","xls","xlsx","csv","txt","png","jpg","jpeg"].includes(ext))return toast(f.name+" – file type not allowed");if(f.size>5*1048576)return toast(f.name+" – exceeds 5 MB");const rd=new FileReader();rd.onload=()=>{seq.ref=(seq.ref||0)+1;RD.push({id:"REF-"+p4(seq.ref),name:f.name,size:f.size,data:rd.result,by:ME,at:fmt(),ph:CP});paintRefs()};rd.readAsDataURL(f)});e.target.value=""};
  o.addEventListener("click",e=>{const r=e.target.closest("[data-rr]");if(!r)return;const q=RD[+r.dataset.rr];if(q&&!(PHI[q.ph]<CI)){RD.splice(+r.dataset.rr,1);paintRefs()}else toast("Documents uploaded in an earlier activity cannot be removed")});
  /* highlight every entry field that is still empty (same fields the submit check looks at) */
- const mark=()=>{o.querySelectorAll("[data-k]:not(:disabled),.inv [data-f]:not(:disabled)").forEach(x=>x.classList.toggle("miss",!String(x.value==null?"":x.value).trim()))};mark();["input","change","click"].forEach(ev=>o.addEventListener(ev,()=>setTimeout(mark,0)));
- o.querySelector("#ds_addb").onclick=()=>{const t=o.querySelector("#ds_add").value;if(!t)return toast("Select an inventory type to add");W.push(t=="med"?{t,ph:CP,id:"EM/MED/"+(cnt("med")+1),b:"",prep:"",inw:"",usg:"",qty:"1"}:{t,ph:CP,id:"EM/INS/"+(cnt("ins")+1),n:"",cal:"",usg:"",ref:"",uf:"Sample Analysis",s:"",e:""});o.querySelector("#ds_add").value="";paint()};
- const upd=e=>{const x=e.target,f=x.dataset&&x.dataset.f;if(!f)return;const it=W[+x.closest(".inv").dataset.ix];it[f]=x.value;if(it.req&&!it.ph&&(f=="b"||f=="n")&&x.value)it.ph=CP;
-  if(f=="s"&&x.value&&!it.lk){it.lk=1;const iv=x.closest(".inv"),rb=iv.querySelector("[data-rm]");if(rb)rb.outerHTML=`<span class="sm2" data-lkn="1">Usage started – cannot be removed</span>`;const ns=iv.querySelector('select[data-f="n"]');if(ns)ns.disabled=true}
-  if(f=="b"&&it.t=="med"){it.prep=x.value?"MPR-"+x.value.slice(3):"";it.inw=x.value?"INW-"+x.value:"";it.usg=x.value?(it.usg||"USG-MED-"+p4(++seq.usg)):"";paint()}
-  if(f=="n"&&it.t=="ins"){const m=INSTR.find(i=>i.id==x.value);it.cal=m?m.cal:"";it.usg=x.value?(it.usg||"USG-INS-"+p4(++seq.usg)):"";paint()}};
- o.addEventListener("change",upd);o.addEventListener("input",e=>{if(e.target.tagName=="INPUT")upd(e)});
- o.addEventListener("click",e=>{const r=e.target.closest("[data-rm]");if(r){const q=W[+r.dataset.rm];if(q&&(isLK(q)||q.req)){toast("Inventory submitted in Sampling / Incubation or already started cannot be removed");return}W.splice(+r.dataset.rm,1);W.forEach((x,i)=>{});paint();return}const c=e.target.closest("[data-cu]");if(c){{const q=W[+c.closest(".inv").dataset.ix];q[c.dataset.cu]=nowLocal();if(c.dataset.cu=="s")q.lk=1;paint()}}});
+ const mark=()=>{o.querySelectorAll("[data-k]:not(:disabled)").forEach(x=>x.classList.toggle("miss",!String(x.value==null?"":x.value).trim()))};mark();["input","change","click"].forEach(ev=>o.addEventListener(ev,()=>setTimeout(mark,0)));
+ o.addEventListener("click",e=>{const r=e.target.closest("[data-rm]");if(r){const q=W[+r.dataset.rm];if(q&&(isLK(q)||q.req)){toast("Inventory submitted in Sampling / Incubation or already started cannot be removed");return}W.splice(+r.dataset.rm,1);paint()}});
 }
 SA.ds=s=>openDS(s,dsEdit(s));
 
@@ -952,8 +1423,8 @@ SA.ds=s=>openDS(s,dsEdit(s));
 const pfOf=lim=>lim=="Action Limit"?"Fail":lim=="Alert Limit"?"Under Alert Limit":"Pass";
 const actTbl=(s,lean)=>{const r=[["sam","Sampling",s.sm,"Exposure"],["inc","Incubation",s.inc,"Incubation"],["col","Collection",s.cn,""]].filter(z=>!(z[0]=="inc"&&s.inc&&s.inc.skipped));
  return`<table class="mini"><thead><tr><th>Activity</th><th>Start</th><th>End</th><th>Total</th><th>Done By</th><th>Details</th></tr></thead><tbody>${r.map(([ph,n,x])=>{x=x||{};return`<tr><td><b>${n}</b>${ph=="inc"&&x.skipped?`<br><span class="sm2">Skipped – ${esc(x.reason||"")}</span>`:""}${lean&&ph=="inc"&&x.id?`<br><span class="sm2">${esc(x.id+" · "+(x.shelf||"")+" · "+(x.temp||""))}</span>`:""}</td><td>${ph=="col"?"--":x.start?esc(fT(x.start)):"--"}</td><td>${ph=="col"?(x.at?esc(fT(x.at)):"--"):x.aend?esc(fT(x.aend)):"--"}</td><td>${ph=="col"?"--":x.aend?dur(x.aend-x.start):"--"}${x.early?`<br><span class="sm2">Ended early: ${esc(x.early)}</span>`:""}</td><td>${esc(x.by||"--")}</td><td>${ph=="inc"&&x.skipped?"--":`<button class="btn sm g" data-v="${ph}">View</button>`}</td></tr>`}).join("")}</tbody></table>`};
-const wireWS=(o,s)=>{o.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>openAct(s,b.dataset.v));const d=o.querySelector("[data-wsds]");if(d)d.onclick=()=>openDS(s,false)};
-const inf=(s,lean)=>{const i=s.inc,m=s.sm,DUP=["Exposure Location","Exposure","Collected","Incubation"];return kv(([["Sample ID",`<b>${esc(s.ar)}</b>`],["Schedule",esc(s.sch)+" · Due "+D(s.due)],["Sampling Point",hierBtn(s,esc(s.loc))],["Monitoring Method",esc(s.m)],["Datasheet",`<b>${esc(dsId(s))}</b><span class="sm2" style="display:block">${esc(dsDesc(s))}</span>`],["Sampling State",sstc(s)||"--"],["Grade/ISO",esc(s.g)],["Exposure Location",m&&m.loc?esc(m.loc):"--"],["Exposure",m&&m.start?esc(fT(m.start))+(m.aend?" → "+esc(fT(m.aend))+" · "+dur(m.aend-m.start):" (running)"):"--"],["Collected",s.on?esc(s.on+(s.ctime?" "+s.ctime:"")+" · "+(s.by||"")):"--"],["Media Batch",s.media?esc(s.media):"--"],["Env. Temp / Humidity",s.temp!=null||s.hum!=null?esc((s.temp??"--")+" / "+(s.hum??"--")):"--"],["Incubation",i&&i.skipped?"Skipped – "+esc(i.reason||""):i&&i.id?esc(i.id+" · "+(i.shelf||"")+" · "+(i.temp||""))+"<br>"+fT(i.start)+(i.aend?" → "+fT(i.aend):""):"--"]].concat(s.val!=null?[["Result",`<b>${esc(s.val+" "+s.u)}</b>`],["Result Status",resStat(s.pf||pfOf(s.lim))],["Limit Status",sp(s.lim||"Within Limit")],["Limits",limInfo(s).txt]]:[]).concat(s.valBy?[["Validated By / On",esc(s.valBy+" · "+(s.valOn||""))]]:[]).concat(s.oos?[["Deviation",`<b>${esc(s.oos.dev)}</b> · ${esc(s.oos.st)}`]]:[])).filter(r=>!lean||!(DUP.includes(r[0])||(lean==2&&r[0]=="Monitoring Method"))))};
+const wireWS=(o,s)=>{wireStepper(o,s,"",false,true);o.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>openAct(s,b.dataset.v,true));const d=o.querySelector("[data-wsds]");if(d)d.onclick=()=>openDS(s,false)};
+const inf=(s,lean)=>{const i=s.inc,m=s.sm,DUP=["Exposure Location","Exposure","Collected","Incubation"];return kv(([["Sample ID",`<b>${esc(s.ar)}</b>`],["Schedule",esc(s.sch)+" · Due "+D(s.due)],["Sampling Point",hierBtn(s,esc(s.loc))],["Monitoring Method",esc(s.m)],["Datasheet",`<b>${esc(dsId(s))}</b><span class="sm2" style="display:block">${esc(dsDesc(s))}</span>`],["Sampling State",sstc(s)||"--"],["Grade/ISO",esc(s.g)],["Exposure Location",m&&m.loc?esc(m.loc):"--"],["Exposure",m&&m.start?esc(fT(m.start))+(m.aend?" → "+esc(fT(m.aend))+" · "+dur(m.aend-m.start):" (running)"):"--"],["Collected",s.on?esc(s.on+(s.ctime?" "+s.ctime:"")+" · "+(s.by||"")):"--"],["Media Batch",s.media?esc(s.media):"--"],["Env. Temp / Humidity",s.temp!=null||s.hum!=null?esc((s.temp??"--")+" / "+(s.hum??"--")):"--"],["Incubation",i&&i.skipped?"Skipped – "+esc(i.reason||""):i&&i.id?esc(i.id+" · "+(i.shelf||"")+" · "+(i.temp||""))+"<br>"+fT(i.start)+(i.aend?" → "+fT(i.aend):""):"--"]].concat(s.val!=null?[["Result",resVal(esc(s.val+" "+s.u),s.pf||pfOf(s.lim))],["Result Status",resStat(s.pf||pfOf(s.lim))],["Limit Status",sp(s.lim||"Within Limit")],["Limits",limInfo(s).txt]]:[]).concat(s.valBy?[["Validated By / On",esc(s.valBy+" · "+(s.valOn||""))]]:[]).concat(s.oos?[["Deviation",`<b>${esc(s.oos.dev)}</b> · ${esc(s.oos.st)}`]]:[])).filter(r=>!lean||!(DUP.includes(r[0])||(lean==2&&r[0]=="Monitoring Method"))))};
 const trailBox=s=>`<details class="atg"><summary><span>Audit Trail <span class="sm2">(${(s.trail||[]).length})</span></span><svg class="ic atc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary>${trailTbl(s)}</details>`;
 const trailTbl=s=>`<table class="mini"><thead><tr><th>Action</th><th>User</th><th>Date / Time</th></tr></thead><tbody>${(s.trail||[]).map(r=>`<tr><td>${esc(r.a)}</td><td>${esc(r.u)}</td><td>${esc(r.t)}</td></tr>`).join("")||`<tr><td colspan="3" class="empty">No events</td></tr>`}</tbody></table>`;
 SA.view=s=>{modal("Sample "+esc(s.ar)+" – "+esc(stLabel(s)),stepper(s)+inf(s,1)+`<h4 style="margin:10px 0 4px">Activity Details <span class="sm2">(view only)</span></h4>`+actTbl(s,1)+`<div class="wsl"><button class="btn o" data-wsds="1">${ic("clip")} View Datasheet (${esc(dsId(s))})</button><span class="ds-inl">${esc(dsName(s))}</span></div>`,[]);widen();wireWS(lastModal(),s)};
@@ -963,24 +1434,32 @@ SA.view=s=>{modal("Sample "+esc(s.ar)+" – "+esc(stLabel(s)),stepper(s)+inf(s,1
 const dsMissing=s=>{applyTpl(s);const T=dsTpl(s),ds=ensureDS(s),m=[],emp=v=>String(v==null?"":v).trim()==="";
  [["sam","B. Sampling"],["inc","C. Incubation"],["col","D. Collection"]].forEach(([ph,n])=>(ph=="inc"&&s.inc&&s.inc.skipped?[]:T.steps[ph]).forEach((r,i)=>{if(emp(ds.rec[ph+i]))m.push(n+" – step "+(i+1))}));
  (ds.inv||[]).forEach(it=>{if(it.t=="med"){const n="Media Management ["+it.id+"]";if(emp(it.b))m.push(n+" – media name");if(emp(it.qty))m.push(n+" – usage quantity")}
-  else{const n="Instrument Management ["+it.id+"]";if(emp(it.n))m.push(n+" – instrument");if(emp(it.ref))m.push(n+" – reference report ID");if(emp(it.uf))m.push(n+" – used for");if(emp(it.s))m.push(n+" – start usage");if(emp(it.e))m.push(n+" – end usage")}});return m};
+  else if(it.t=="ins"){const n="Instrument Management ["+it.id+"]";if(emp(it.n))m.push(n+" – instrument");if(emp(it.ref))m.push(n+" – reference report ID");if(emp(it.uf))m.push(n+" – used for");if(emp(it.s))m.push(n+" – start usage");if(emp(it.e))m.push(n+" – end usage")}
+  else{const n=invMeta(it.t).t+" ["+it.id+"]";if(emp(it.name))m.push(n+" – name");if(emp(it.qty))m.push(n+" – quantity consumed")}});return m};
 SA.log=s=>{const QD=mdef(s).pass?mdef(s):null,u=QD?"":(muom(s)||IN().u);let calc=null;
- const chk=o=>{const v=o.querySelector("#lgv").value;if(v===""||(!QD&&(isNaN(+v)||+v<0)))return"Enter the result";if(!calc||calc.v!==(QD?v:+v))return"Click Calculate to evaluate the result against the limits before submitting";
-  const m=dsMissing(s);if(m.length){const g=o.querySelector("#lgds");if(g)g.scrollIntoView({block:"nearest"});return"Datasheet incomplete – "+m.length+" field(s) pending (first: "+m[0]+"). Use Enter / Update Datasheet to complete them"}return""};
+ const chk=o=>{
+  clearFErrs(o);let ok=true;
+  const vEl=o.querySelector("#lgv"),v=vEl.value;
+  if(v===""||(!QD&&(isNaN(+v)||+v<0))){setFErr(vEl,"Please enter a valid Result.");ok=false}
+  else if(!calc||calc.v!==(QD?v:+v)){setFErr(vEl,"Please click Calculate to evaluate the result against the limits.");ok=false}
+  const m=dsMissing(s);if(m.length){setBlkErr(o.querySelector("#lgds"),"Datasheet incomplete – "+m.length+" field(s) pending (first: "+m[0]+").");ok=false}
+  if(!ok)focusFirstErr(o);
+  return ok;
+ };
  modal("Enter Result – "+esc(s.ar),stepper(s)+inf(s,2)+`<h4 style="margin:8px 0 4px">Activity Details <span class="sm2">(view only)</span></h4>`+actTbl(s,1)
   +(s.rej?`<div class="note-a">Re-log requested by reviewer: ${esc(s.rej)}</div>`:"")
   +`<h4 style="margin:16px 0 8px">${esc(s.m)} – Result Entry</h4><div class="sm2" style="margin-bottom:8px">Limits: <b>${limInfo(s).txt}</b></div><div class="rlr">${fld(QD?"Result":"Result ("+esc(u)+")",QD?`<select class="i" id="lgv"><option value="">Select result</option>${[...QD.pass,...QD.fail].map(x=>`<option>${esc(x)}</option>`).join("")}</select>`:`<input type="number" min="0" step="1" class="i" id="lgv" placeholder="Enter result">`).replace('class="f"','class="f rq"')}<button type="button" class="btn" id="lgcalc">Calculate</button><button type="button" class="btn o" id="lgdse">${ic("clip")} Enter / Update Datasheet (${esc(dsId(s))})</button></div><div id="lgres"></div><div id="lgds" style="margin-top:10px"></div>`,
- [{t:"Submit Result",pre:o=>!chk(o),cf:{msg:`Submit the result for <b>${esc(s.ar)}</b> (${esc(s.m)})?<span class="cfs">The sample leaves Sample Logging and moves to Review / Approval under schedule ${esc(s.sch)}.</span>`},f:o=>{const e=chk(o);if(e){toast(e);return false}
+ [{t:"Submit Result",pre:chk,cf:{msg:`Submit the result for <b>${esc(s.ar)}</b> (${esc(s.m)})?<span class="cfs">The sample leaves Sample Logging and moves to Review / Approval under schedule ${esc(s.sch)}.</span>`},f:o=>{if(!chk(o))return false;
   s.val=calc.v;s.u=u;s.rdBy=ME;s.lim=calc.lim;s.pf=calc.pf;delete s.rej;delete s.valBy;delete s.valOn;delete s.invReason;s.stage="Validated";s.logOn=fmt();
   trl(s,"Result entered: "+s.val+" "+u+" – "+s.pf+" ("+s.lim+")",ME);trl(s,"Submitted to Review / Approval – schedule "+s.sch+" · sample "+s.ar,ME);aud("Result","Result "+s.val+" "+u+" entered for "+s.ar+" – "+s.pf+" ("+s.lim+")");
   if(s.pf=="Fail")toast("FAIL – action limit crossed – sent to Review / Approval; raise a deviation there");
   else toast("Result submitted – "+s.pf+" – sent to Review / Approval");render()}}]);
  widen();const o=lastModal();wireWS(o,s);
  const inp=o.querySelector("#lgv"),res=o.querySelector("#lgres"),sub=o.querySelector(".ft .btn");sub.disabled=true;
- const paintDs=()=>{const m=dsMissing(s),dsH=`<b>${esc(dsId(s))}</b> <span class="sm2">(${esc(dsDesc(s))})</span> · `;o.querySelector("#lgds").innerHTML=m.length?`<div class="note-a">${dsH}<b>Datasheet incomplete</b> – ${m.length} field(s) pending – the result cannot be submitted until every datasheet field is filled.<ul class="dsmiss">${m.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:`<div class="note-g">${dsH}<b>Datasheet complete</b> – all entry fields are filled.</div>`};
+ const paintDs=()=>{const m=dsMissing(s),dsH=`<b>${esc(dsId(s))}</b> <span class="sm2">(${esc(dsDesc(s))})</span> · `,dsBox=o.querySelector("#lgds");if(!m.length){dsBox.classList.remove("ferr-blk");const er=dsBox.querySelector(":scope>.ferr");if(er)er.remove()}dsBox.innerHTML=m.length?`<div class="note-a">${dsH}<b>Datasheet incomplete</b> – ${m.length} field(s) pending – the result cannot be submitted until every datasheet field is filled.<ul class="dsmiss">${m.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:`<div class="note-g">${dsH}<b>Datasheet complete</b> – all entry fields are filled.</div>`};
  const onDs=()=>{if(!o.isConnected){document.removeEventListener("dssaved",onDs);return}paintDs()};document.addEventListener("dssaved",onDs);paintDs();
- inp.oninput=inp.onchange=()=>{calc=null;sub.disabled=true;res.innerHTML=""};
- o.querySelector("#lgcalc").onclick=()=>{const v=inp.value;if(v===""||(!QD&&(isNaN(+v)||+v<0))){toast("Enter a valid result to calculate");return}
+ inp.oninput=inp.onchange=()=>{calc=null;sub.disabled=true;res.innerHTML="";clearFieldErr(inp)};
+ o.querySelector("#lgcalc").onclick=()=>{clearFieldErr(inp);const v=inp.value;if(v===""||(!QD&&(isNaN(+v)||+v<0))){setFErr(inp,"Please enter a valid Result to calculate.");focusFirstErr(o);return}
   const val=QD?v:+v,lim=limEval(s,val),pf=pfOf(lim),cl=pf=="Pass"?"pass":pf=="Fail"?"fail":"alert",msg=pf=="Pass"?(QD?"Result matches the pass parameter.":"Within the alert and action limits."):pf=="Fail"?(QD?"Result matches a fail parameter":"Action limit crossed")+" – a deviation can be raised from Review / Approval.":"Alert limit exceeded – action limit not crossed. The result goes to review flagged as under alert limit.";
   calc={v:val,lim,pf};sub.disabled=false;res.innerHTML=`<div class="cres ${cl}"><div class="vd">${pf.toUpperCase()}</div><div>Result <b>${esc(val)} ${esc(u)}</b> · ${limInfo(s).txt}</div><div class="sm2">${msg}</div></div>`};
  o.querySelector("#lgdse").onclick=()=>openDS(s,true)};
@@ -1008,9 +1487,9 @@ const sgHit=x=>{const q=(ui.q||"").toLowerCase(),fd=ui.f?SGF[ui.f-1]:null;
  if(q&&!(fd?String(fd[1](x)||"").toLowerCase().includes(q):(JSON.stringify(x)+x.sch+((db.scheds.find(z=>z.id==x.sch)||{}).name||"")).toLowerCase().includes(q)))return false;
  return SGD.every((g,i)=>{const R=(ui.d||{})[i];return !R||(!R.f&&!R.t)||[].concat(g.f(x)).some(d=>d&&(!R.f||d>=R.f)&&(!R.t||d<=R.t))})};
 const sgSel=()=>`<div class="ss">${ic("sort")}<select id="sfld"><option value="0">Created On</option>${SGF.map((f,i)=>`<option value="${i+1}" ${ui.f==i+1?"selected":""}>${f[0]}</option>`).join("")}</select>${ic("cd","cvd")}</div>`;
-const advHtml=dts=>dts&&ui.adv?`<div class="flow" id="advp" style="display:flex;flex-direction:column;gap:10px"><b>Advanced Filter</b>${dts.map((g,i)=>{const R=(ui.d||{})[i]||{};return`<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><span style="min-width:200px"><b>${g.l}</b></span><span>From ${dpk("adf"+i,"",R.f||"")}</span><span>To ${dpk("adt"+i,"",R.t||"")}</span></div>`}).join("")}</div>`:"";
+const advHtml=dts=>dts&&ui.adv?`<div class="flow" id="advp" style="display:flex;flex-direction:column;gap:10px"><b>Advanced Filter</b>${dts.map((g,i)=>{const R=(ui.d||{})[i]||{},de=(ui.de||{})[i]||"";return`<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><span style="min-width:200px"><b>${g.l}</b></span><span>From ${dpk("adf"+i,"",R.f||"")}</span><span>To ${dpk("adt"+i,"",R.t||"")}</span>${de?`<div class="ferr" style="flex:0 0 100%;margin:-4px 0 0 214px">${esc(de)}</div>`:""}</div>`}).join("")}</div>`:"";
 const advWire=dts=>{const m=$("#mf");if(m)m.onclick=()=>{ui.adv=!ui.adv;render()};const sf=$("#sfld");if(sf)sf.onchange=()=>{ui.f=+sf.value;render()};
- if(dts&&ui.adv)dts.forEach((g,i)=>{const f=$("#adf"+i),t=$("#adt"+i);[f,t].forEach(el=>el.onchange=()=>{const a=dget(f),b=dget(t);ui.d=ui.d||{};if(a&&b&&a>b){toast("From date cannot be after To date");ui.d[i]={f:a,t:""}}else ui.d[i]={f:a,t:b};render()})})};
+ if(dts&&ui.adv)dts.forEach((g,i)=>{const f=$("#adf"+i),t=$("#adt"+i);[f,t].forEach(el=>el.onchange=()=>{const a=dget(f),b=dget(t);ui.d=ui.d||{};ui.de=ui.de||{};if(a&&b&&a>b){ui.d[i]={f:a,t:""};ui.de[i]="From date cannot be after To date."}else{ui.d[i]={f:a,t:b};delete ui.de[i]}render()})})};
 const sgPage=o=>{
  $("#pg").innerHTML=`<div class="pt"><h1>${o.title}</h1><div class="pb"><button class="btn o" id="pp">${ic("print")}Print</button><button class="btn o" id="pd">${ic("dl")}Download</button></div></div>
 <div class="tabs">${o.tabs.map((t,i)=>`<div class="tab ${i==ui.tab?"on":""}" data-t="${i}">${t}<i>${o.cnt[i]}</i></div>`).join("")}</div>
@@ -1046,43 +1525,50 @@ PAGES.anl=()=>{const LGT=["All","Pending Result Entry","Not Yet Submitted"],q=(u
 /* ---------- 4. Validation (Sample Analysis) ---------- */
 SA.dev=s=>askConfirm({title:"Raise Deviation",msg:`Raise a deviation for the failed result of <b>${esc(s.ar)}</b> (${esc(s.val+" "+s.u)})?<span class="cfs">A deviation ID is generated and the result must be investigated before approval.</span>`,ok:()=>{s.oos={dev:"DEV-26-"+p4(++seq.dev),st:"Open",at:fmt()};trl(s,"Deviation "+s.oos.dev+" raised for failed result",ME);aud("OOS","Deviation "+s.oos.dev+" raised for "+s.ar+" – "+s.val+" "+s.u);toast("Deviation "+s.oos.dev+" generated");render()}});
 SA.validate=s=>{const ck=["Incubation time and temperature conditions were met","Media batch is valid and was within expiry","Plate reading and colony count verified against the plate","Result transcribed correctly and limit status confirmed"];
- modal("Sample Validation – "+esc(s.ar),inf(s)+(s.rej?`<div class="flow">Previously returned by QA: ${esc(s.rej)}</div>`:"")+`<div class="mt" style="margin:8px 0 4px;font-weight:600">Validation Checklist</div>`+ck.map((c,i)=>`<label class="capa"><input type="checkbox" id="vk${i}"><span>${c}</span></label>`).join("")+fld("Validated By",usel("vb",APP_USERS[1]||APP_USERS[0]||ME))+`<div class="sm2" style="margin:-8px 0 10px 160px">Must be a different person from the analyst who logged the result (${esc(s.rdBy||"--")}).</div>`+fld("Remarks / Return Reason",ta("vr","Required only when returning for re-logging")),
- [{t:"Validate",f:o=>{const by=o.querySelector("#vb").value;if(!ck.every((c,i)=>o.querySelector("#vk"+i).checked)){toast("Complete every item on the validation checklist");return false}
-  if(by==s.rdBy){toast("Validator must be different from the analyst who logged the result");return false}
+ const chkVal=o=>{clearFErrs(o);let ok=true;if(!ck.every((c,i)=>o.querySelector("#vk"+i).checked)){setBlkErr(o.querySelector("#vck_blk"),"Please complete every item on the validation checklist.");ok=false}const vb=o.querySelector("#vb");if(vb.value==s.rdBy){setFErr(vb,"Validator must be different from the analyst who logged the result.");ok=false}if(!ok)focusFirstErr(o);return ok};
+ modal("Sample Validation – "+esc(s.ar),inf(s)+(s.rej?`<div class="flow">Previously returned by QA: ${esc(s.rej)}</div>`:"")+`<div class="mt" style="margin:8px 0 4px;font-weight:600">Validation Checklist</div><div id="vck_blk">`+ck.map((c,i)=>`<label class="capa"><input type="checkbox" id="vk${i}"><span>${c}</span></label>`).join("")+`</div>`+fld("Validated By",usel("vb",APP_USERS[1]||APP_USERS[0]||ME))+`<div class="sm2" style="margin:-8px 0 10px 160px">Must be a different person from the analyst who logged the result (${esc(s.rdBy||"--")}).</div>`+fld("Remarks / Return Reason",ta("vr","Required only when returning for re-logging")),
+ [{t:"Validate",pre:chkVal,f:o=>{if(!chkVal(o))return false;const by=o.querySelector("#vb").value;
   s.stage="Validated";s.valBy=by;s.valOn=fmt();delete s.rej;trl(s,"Result validated",by);aud("Validation","Result validated for "+s.ar+" by "+by);toast("Validated – sent for QA approval");render()}},
- {t:"Return for Re-logging",c:"rd",f:o=>{const v=o.querySelector("#vr").value.trim();if(!v){toast("Enter a reason to return the result");return false}
+ {t:"Return for Re-logging",c:"rd",pre:o=>{clearFErrs(o);const vr=o.querySelector("#vr");if(!vr.value.trim()){setFErr(vr,"Please enter Return Reason to return the result for re-logging.");focusFirstErr(o);return false}return true},f:o=>{const v=o.querySelector("#vr").value.trim();if(!v)return false;
   s.stage="Collected";s.rej=v;s.val=null;delete s.lim;delete s.pf;delete s.early;trl(s,"Result returned for re-logging – "+v,o.querySelector("#vb").value);aud("Validation","Returned "+s.ar+" – "+v);toast("Returned to Logging");render()}}]);widen()};
 
 /* ---------- 5. OOS investigation ---------- */
 /* ---------- 5. Investigation: checklist -> submit -> decide outcome (Pass / Fail + discrete value) ---------- */
 const INVCK=["Sampling procedure and operator technique reviewed against the SOP","Gowning and personnel records of the operator reviewed","Media (plate) batch, expiry and growth-promotion status verified","Incubator temperature and incubation duration records verified","Area cleaning and disinfection records reviewed","HVAC / differential pressure and airflow data reviewed","Previous results and trend of the same sampling point reviewed","Material / equipment movement during sampling reviewed"];
-SA.oos=s=>{const d=s.oos,chk=o=>INVCK.every((c,i)=>o.querySelector("#ick"+i).value)&&o.querySelector("#oc").value&&o.querySelector("#od").value.trim()&&CAPA.some((c,i)=>o.querySelector("#ck"+i).checked);
+SA.oos=s=>{const d=s.oos,chk=o=>{clearFErrs(o);let ok=true;INVCK.forEach((c,i)=>{const el=o.querySelector("#ick"+i);if(!el.value){setFErr(el,"Please select a response.");ok=false}});const oc=o.querySelector("#oc"),od=o.querySelector("#od");if(!oc.value){setFErr(oc,"Please select Root Cause Category.");ok=false}if(!od.value.trim()){setFErr(od,"Please enter Investigation Findings.");ok=false}if(!CAPA.some((c,i)=>o.querySelector("#ck"+i).checked)){setBlkErr(o.querySelector("#capa_blk"),"Please select at least one corrective / preventive action.");ok=false}if(!ok)focusFirstErr(o);return ok};
  modal("Investigation – "+esc(d.dev),`<div class="note-r"><b>${esc(d.dev)}</b> – ${esc(s.ar)}: <b>${esc(s.val+" "+s.u)}</b> (${limInfo(s).txt}). Result is frozen pending the investigation outcome.</div>`+(s.invReason?`<div class="flow">Sent for investigation by reviewer: ${esc(s.invReason)}</div>`:"")+kv([["Location",lk(PI(s.loc).loc)+" / "+esc(s.loc.split("/").pop())],["Method",esc(s.m)],["Grade/ISO",esc(s.g)]])
   +`<div class="mt" style="margin:8px 0 4px;font-weight:600">Investigation Checklist</div><div class="tblw"><table class="mini" style="margin:0"><thead><tr><th style="width:40px">#</th><th>Checklist item</th><th style="width:150px">Response</th></tr></thead><tbody>${INVCK.map((c,i)=>`<tr><td>${i+1}</td><td>${esc(c)}</td><td><select class="i" id="ick${i}">${opts(["Yes","No","N/A"],"Select")}</select></td></tr>`).join("")}</tbody></table></div>`
   +`<div style="margin-top:12px"></div>`+fld("Root Cause Category",`<select class="i" id="oc">${opts(RC,"Select category")}</select>`).replace('class="f"','class="f rq"')+fld("Investigation Findings",ta("od","Describe the investigation findings…")).replace('class="f"','class="f rq"')
-  +`<div class="mt" style="margin:8px 0 4px;font-weight:600">Corrective / Preventive Actions (CAPA) <span class="sm2">(select at least one)</span></div>`+CAPA.map((c,i)=>`<label class="capa"><input type="checkbox" id="ck${i}"><span><b>${c[0]}</b><small>${c[1]}</small></span></label>`).join("")+fld("Investigator",usel("oi",APP_USERS[2]||APP_USERS[0]||ME)),
+  +`<div class="mt" style="margin:8px 0 4px;font-weight:600">Corrective / Preventive Actions (CAPA) <span class="sm2">(select at least one)</span></div><div id="capa_blk">`+CAPA.map((c,i)=>`<label class="capa"><input type="checkbox" id="ck${i}"><span><b>${c[0]}</b><small>${c[1]}</small></span></label>`).join("")+`</div>`+fld("Investigator",usel("oi",APP_USERS[2]||APP_USERS[0]||ME)),
  [{t:"Submit Investigation",pre:chk,cf:{msg:`Submit the investigation checklist for <b>${esc(s.ar)}</b>?<span class="cfs">You can then decide the outcome (Pass / Fail) and enter the final result.</span>`},f:o=>{
-  if(!INVCK.every((c,i)=>o.querySelector("#ick"+i).value)){toast("Answer every item of the investigation checklist");return false}
+  if(!chk(o))return false;
   const rc=o.querySelector("#oc").value,ds=o.querySelector("#od").value.trim(),cp=CAPA.filter((c,i)=>o.querySelector("#ck"+i).checked).map(c=>c[0]),by=o.querySelector("#oi").value;
-  if(!rc||!ds){toast("Root cause category and findings are required");return false}
-  if(!cp.length){toast("Select at least one corrective / preventive action");return false}
   Object.assign(d,{rc,desc:ds,capa:cp,by,ck:INVCK.map((c,i)=>({i:c,a:o.querySelector("#ick"+i).value})),st:"Investigation Completed",sub:fmt()});delete d.dec;
   trl(s,"Investigation checklist submitted – "+rc,by);aud("OOS","Investigation checklist for "+d.dev+" submitted");toast("Investigation submitted – decide the outcome");render();setTimeout(()=>SA.outcome(s),0)}}]);widen()};
 SA.outcome=s=>{const d=s.oos,QD=mdef(s).pass?mdef(s):null,u=QD?"":(s.u||muom(s)||IN().u);let calc=null;
  const mism=(dec,pf)=>dec=="Pass"?pf=="Fail":pf!="Fail",
- chk=o=>{const dec=o.querySelector("#oo_d").value,v=o.querySelector("#oo_v").value;if(!dec)return"Select the investigation decision (Pass or Fail)";if(v===""||(!QD&&(isNaN(+v)||+v<0)))return"Enter the final result value";if(!calc||calc.v!==(QD?v:+v))return"Click Calculate to evaluate the final result against the limits";if(mism(dec,calc.pf)&&!o.querySelector("#oo_r").value.trim())return"The decision differs from the limit evaluation ("+calc.pf+") – justify it in Remarks";return""};
+ chk=o=>{
+  clearFErrs(o);let ok=true;
+  const decEl=o.querySelector("#oo_d"),vEl=o.querySelector("#oo_v"),rEl=o.querySelector("#oo_r"),dec=decEl.value,v=vEl.value;
+  if(!dec){setFErr(decEl,"Please select the investigation Decision (Pass or Fail).");ok=false}
+  if(v===""||(!QD&&(isNaN(+v)||+v<0))){setFErr(vEl,"Please enter the Final Result value.");ok=false}
+  else if(!calc||calc.v!==(QD?v:+v)){setFErr(vEl,"Please click Calculate to evaluate the final result against the limits.");ok=false}
+  else if(dec&&mism(dec,calc.pf)&&!rEl.value.trim()){setFErr(rEl,"Decision differs from limit evaluation ("+calc.pf+") – please enter Remarks.");ok=false}
+  if(!ok)focusFirstErr(o);
+  return ok;
+ };
  modal("Investigation Outcome – "+esc(d.dev),`<div class="note-r"><b>${esc(d.dev)}</b> – ${esc(s.ar)} · original result <b>${esc(s.val+" "+s.u)}</b> (${limInfo(s).txt}).<br><b>Root cause:</b> ${esc(d.rc)}<br>${esc(d.desc)}<br><b>CAPA:</b> ${d.capa.map(esc).join(", ")}</div>`
   +fld("Decision",`<select class="i" id="oo_d">${opts(["Pass","Fail"],"Select decision")}</select>`).replace('class="f"','class="f rq"')
   +`<div class="rlr">${fld(QD?"Final Result":"Final Result ("+esc(u)+")",QD?`<select class="i" id="oo_v"><option value="">Select result</option>${[...QD.pass,...QD.fail].map(x=>`<option>${esc(x)}</option>`).join("")}</select>`:`<input type="number" min="0" step="1" class="i" id="oo_v" placeholder="Enter discrete value">`).replace('class="f"','class="f rq"')}<button type="button" class="btn" id="oo_c">Calculate</button></div><div id="oo_res"></div>`
   +fld("Remarks",ta("oo_r","Required if the decision differs from the limit evaluation")),
- [{t:"Submit Outcome",pre:o=>!chk(o),cf:{msg:`Submit the investigation outcome for <b>${esc(s.ar)}</b>?<span class="cfs">The result returns to Review / Approval for e-signature.</span>`},f:o=>{const e=chk(o);if(e){toast(e);return false}
+ [{t:"Submit Outcome",pre:chk,cf:{msg:`Submit the investigation outcome for <b>${esc(s.ar)}</b>?<span class="cfs">The result returns to Review / Approval for e-signature.</span>`},f:o=>{if(!chk(o))return false;
   const dec=o.querySelector("#oo_d").value,rem=o.querySelector("#oo_r").value.trim();
   d.orig={val:s.val,u:s.u,pf:s.pf,lim:s.lim};s.val=calc.v;s.u=u;s.lim=calc.lim;s.pf=dec=="Pass"?(calc.pf=="Under Alert Limit"?"Under Alert Limit":"Pass"):"Fail";
   Object.assign(d,{dec,decBy:ME,decOn:fmt(),rem,st:"Outcome: "+dec});s.stage="Validated";s.valBy=(d.by||ME)+" (OOS investigation)";s.valOn=fmt();delete s.rej;
   trl(s,"Investigation outcome: "+dec+" – final result "+s.val+(u?" "+u:"")+" ("+calc.lim+")"+(rem?" · "+rem:""),ME);aud("OOS","Outcome "+dec+" decided for "+d.dev+" ("+s.ar+")");toast("Outcome "+dec+" submitted – sent for review & e-signature");render()}}]);widen();
  const o=lastModal(),inp=o.querySelector("#oo_v"),res=o.querySelector("#oo_res"),sub=o.querySelector(".ft .btn");sub.disabled=true;
- inp.oninput=inp.onchange=()=>{calc=null;sub.disabled=true;res.innerHTML=""};
- o.querySelector("#oo_c").onclick=()=>{const v=inp.value;if(v===""||(!QD&&(isNaN(+v)||+v<0))){toast("Enter a valid final result to calculate");return}
+ inp.oninput=inp.onchange=()=>{calc=null;sub.disabled=true;res.innerHTML="";clearFieldErr(inp)};
+ o.querySelector("#oo_c").onclick=()=>{clearFieldErr(inp);const v=inp.value;if(v===""||(!QD&&(isNaN(+v)||+v<0))){setFErr(inp,"Please enter a valid Final Result to calculate.");focusFirstErr(o);return}
   const val=QD?v:+v,lim=limEval(s,val),pf=pfOf(lim),cl=pf=="Pass"?"pass":pf=="Fail"?"fail":"alert";calc={v:val,lim,pf};sub.disabled=false;
   res.innerHTML=`<div class="cres ${cl}"><div class="vd">${pf.toUpperCase()}</div><div>Final result <b>${esc(val)} ${esc(u)}</b> · ${limInfo(s).txt}</div><div class="sm2">Limit evaluation only – the decision above (Pass / Fail) is yours to make.</div></div>`}};
 /* ---------- approval status / sign-off levels pop-up (schedule or location header) ---------- */
@@ -1094,7 +1580,7 @@ const apprLv=x=>{const ap=x.stage=="Approved"||x.stage=="COA Generated",up=["Due
   ap?(x.coa?"Completed":"COA generation"):x.stage=="Validated"?"QA review & e-signature":x.stage=="Investigation"?(x.oos&&x.oos.rc?"Investigation outcome decision":"Investigation"):x.stage=="Collected"?"Result entry (Sample Logging)":"Submit for logging (sampling / incubation / collection)"]};
 const apprPopup=(c,lid)=>{const rs=c.rows.filter(x=>x.stage!="Terminated"&&(!lid||PI(x.loc).loc==lid)),ap=x=>x.stage=="Approved"||x.stage=="COA Generated",n=f=>rs.filter(f).length;
  modal("Approval Status – "+esc(c.id+"/"+c.no)+(lid?" · "+esc(lid):""),kv([["Schedule",esc(c.id+"/"+c.no)+" – "+esc(c.name)],["Due Date",D(c.due)],["Scope",lid?esc(lid):"All monitoring locations"],["Methods",rs.length]])
-  +`<div class="tblw"><table class="cdt" style="table-layout:fixed;width:100%"><colgroup><col style="width:12%"><col style="width:8%"><col style="width:12%"><col style="width:11%"><col style="width:9%"><col style="width:10%"><col style="width:11%"><col style="width:8%"><col style="width:9%"><col style="width:10%"></colgroup><thead><tr><th>Sampling Point</th><th>Sampling State</th><th>Monitoring Method</th><th>Sample ID</th><th>Result</th><th>Result Status</th><th>Data Sheet</th><th>Activity Datasheets</th><th>No. of Sign-offs</th><th>Result Entry</th></tr></thead><tbody>${rs.map(x=>{const v=apprLv(x),ap1=x.stage=="Approved"||x.stage=="COA Generated",done=x.stage=="Not Performed"?-1:(x.val!=null||ap1?1:0)+(ap1?1:0)+(x.coa?1:0);return`<tr><td>${lid?"":`<span class="sm2">${lk(PI(x.loc).loc)}</span><br>`}<b>${esc(x.loc.split("/").pop())}</b></td><td>${sstc(x)||"--"}</td><td>${esc(x.m)}</td><td>${x.ar?`<b>${esc(x.ar)}</b>`:"--"}</td><td>${x.val!=null?`<b>${esc(x.val+" "+(x.u||""))}</b>`:"--"}</td><td>${x.val!=null?resStat(x.pf||pfOf(x.lim)):"--"}</td><td class="dsc">${x.ar&&x.stage!="Not Performed"?dsCell(x):"--"}</td><td class="ac">${x.ar&&x.stage!="Not Performed"?`<button type="button" class="ib dsb" data-aws="${db.samples.indexOf(x)}" title="Preview activity datasheets">${ic("filec")}</button>`:"--"}</td><td>${done<0?"--":`<b>${done}</b> of 3`}</td><td>${v[0]}</td></tr>`}).join("")||`<tr><td colspan="10" class="empty">No methods</td></tr>`}</tbody></table></div>`,[]);widen();lastModal().querySelectorAll("[data-aws]").forEach(b=>b.onclick=()=>{const x=db.samples[+b.dataset.aws];modal("Activity Datasheets – "+esc(x.ar),`<h4 style="margin:0 0 8px">Activity Details <span class="sm2">(view only)</span></h4>`+actTbl(x,1),[]);widen();wireWS(lastModal(),x)})};
+  +`<div class="tblw"><table class="cdt" style="table-layout:fixed;width:100%"><colgroup><col style="width:12%"><col style="width:8%"><col style="width:12%"><col style="width:11%"><col style="width:9%"><col style="width:10%"><col style="width:11%"><col style="width:8%"><col style="width:9%"><col style="width:10%"></colgroup><thead><tr><th>Sampling Point</th><th>Sampling State</th><th>Monitoring Method</th><th>Sample ID</th><th>Result</th><th>Result Status</th><th>Data Sheet</th><th>Activity Datasheets</th><th>No. of Sign-offs</th><th>Result Entry</th></tr></thead><tbody>${rs.map(x=>{const v=apprLv(x),ap1=x.stage=="Approved"||x.stage=="COA Generated",done=x.stage=="Not Performed"?-1:(x.val!=null||ap1?1:0)+(ap1?1:0)+(x.coa?1:0),pf=x.val!=null?(x.pf||pfOf(x.lim)):"";return`<tr><td>${lid?"":`<span class="sm2">${lk(PI(x.loc).loc)}</span><br>`}<b>${esc(x.loc.split("/").pop())}</b></td><td>${sstc(x)||"--"}</td><td>${esc(x.m)}</td><td>${x.ar?`<b>${esc(x.ar)}</b>`:"--"}</td><td class="${x.val!=null?"rvc "+resCls(pf):""}">${x.val!=null?resVal(esc(x.val+" "+(x.u||"")),pf):"--"}</td><td>${x.val!=null?resStat(pf):"--"}</td><td class="dsc">${x.ar&&x.stage!="Not Performed"?dsCell(x):"--"}</td><td class="ac">${x.ar&&x.stage!="Not Performed"?`<button type="button" class="ib dsb" data-aws="${db.samples.indexOf(x)}" title="Preview activity datasheets">${ic("filec")}</button>`:"--"}</td><td>${done<0?"--":`<b>${done}</b> of 3`}</td><td>${v[0]}</td></tr>`}).join("")||`<tr><td colspan="10" class="empty">No methods</td></tr>`}</tbody></table></div>`,[]);widen();lastModal().querySelectorAll("[data-aws]").forEach(b=>b.onclick=()=>{const x=db.samples[+b.dataset.aws];modal("Activity Datasheets – "+esc(x.ar),`<h4 style="margin:0 0 8px">Activity Details <span class="sm2">(view only)</span></h4>`+actTbl(x,1),[]);widen();wireWS(lastModal(),x)})};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-appr]");if(!b)return;e.stopPropagation();const[id,due]=b.dataset.appr.split("|"),c=cycles().find(z=>z.id==id&&z.due==due);if(c)apprPopup(c,b.dataset.loc||"")});
 
 /* ---------- 6. QA review & e-signature ---------- */
@@ -1136,7 +1622,7 @@ PAGES.rev=()=>{const RVT=["All","Pending Review","Under Investigation"],RS=["Val
   lsum:a=>`<span class="c-wa">${a.filter(PR).length} pending review</span><span class="c-iv">${a.filter(IV).length} under investigation</span><span class="c-ns">${a.filter(UP).length} not yet submitted</span>`,
   psum:a=>`${a.filter(x=>!UP(x)).length}/${a.length} methods in review`,
   cols:["Sample ID","Result","Result Status","Logged By / On","Datasheet","Action"],
-  tds:x=>`<td><b>${esc(x.ar)}</b><br>${sstc(x)}</td><td><b>${esc(x.val+" "+x.u)}</b></td><td class="rsc">${resStat(x.pf||pfOf(x.lim))}</td><td>${esc(x.rdBy||"--")}<br><span class="sm2">${esc(x.logOn||x.rdOn||"--")}</span></td><td class="dsc">${dsCell(x)}</td><td class="ac">${IV(x)&&x.invReason?`<span class="sm2" style="display:block;max-width:240px;white-space:normal">${esc(x.invReason)}</span>`:""}${x.pf=="Fail"&&!UP(x)?(x.oos?`<div class="sm2">${esc(x.oos.dev)}</div>`:sBtn("dev","Raise Deviation",x,"rd")):""} ${PR(x)?sBtn("rev","Review",x):IV(x)?(OP(x)?sBtn("outcome","Decide Outcome",x):sBtn("oos","Investigate",x,"rd"))+" "+sBtn("view","View",x,"g"):sBtn("view","View",x,"g")}</td>`});
+  tds:x=>{const pf=x.pf||pfOf(x.lim);return`<td><b>${esc(x.ar)}</b><br>${sstc(x)}</td><td class="rvc ${resCls(pf)}">${resVal(esc(x.val+" "+x.u),pf)}</td><td class="rsc">${resStat(pf)}</td><td>${esc(x.rdBy||"--")}<br><span class="sm2">${esc(x.logOn||x.rdOn||"--")}</span></td><td class="dsc">${dsCell(x)}</td><td class="ac">${IV(x)&&x.invReason?`<span class="sm2" style="display:block;max-width:240px;white-space:normal">${esc(x.invReason)}</span>`:""}${x.pf=="Fail"&&!UP(x)?(x.oos?`<div class="sm2">${esc(x.oos.dev)}</div>`:sBtn("dev","Raise Deviation",x,"rd")):""} ${PR(x)?sBtn("rev","Review",x):IV(x)?(OP(x)?sBtn("outcome","Decide Outcome",x):sBtn("oos","Investigate",x,"rd"))+" "+sBtn("view","View",x,"g"):sBtn("view","View",x,"g")}</td>`}});
 };
 /* ---------- bulk approval within a schedule ---------- */
 document.addEventListener("change",e=>{const t=e.target;if(!t.classList)return;ui.sel=ui.sel||{};
@@ -1145,7 +1631,7 @@ document.addEventListener("change",e=>{const t=e.target;if(!t.classList)return;u
 const bulkAppr=(id,due)=>{const c=cycles().find(z=>z.id==id&&String(z.due)==due);if(!c)return;const rs=c.rows.filter(x=>ui.sel&&ui.sel[x.ar]&&revEL(x));if(!rs.length){toast("Select at least one method pending review");return}
  const pts=new Set(rs.map(x=>x.loc)).size;
  modal("Bulk Approval – "+esc(c.id+"/"+c.no)+" · "+esc(c.name),kv([["Schedule",esc(c.id+"/"+c.no)+" – "+esc(c.name)],["Due Date",D(c.due)],["Selected",`${rs.length} method(s) across ${pts} sampling point(s)`]])
-  +`<div class="tblw"><table class="mini"><thead><tr><th>Sampling Point</th><th>Monitoring Method</th><th>Sample ID</th><th>Result</th><th>Result Status</th><th>Limit Status</th></tr></thead><tbody>${rs.map(x=>`<tr><td><b>${esc(x.loc.split("/").pop())}</b></td><td>${esc(x.m)}</td><td>${esc(x.ar)}</td><td>${esc(x.val+" "+(x.u||""))}</td><td>${resStat(x.pf||pfOf(x.lim))}</td><td>${sp(x.lim||"Within Limit")}</td></tr>`).join("")}</tbody></table></div>`
+  +`<div class="tblw"><table class="mini"><thead><tr><th>Sampling Point</th><th>Monitoring Method</th><th>Sample ID</th><th>Result</th><th>Result Status</th><th>Limit Status</th></tr></thead><tbody>${rs.map(x=>{const pf=x.pf||pfOf(x.lim);return`<tr><td><b>${esc(x.loc.split("/").pop())}</b></td><td>${esc(x.m)}</td><td>${esc(x.ar)}</td><td class="rvc ${resCls(pf)}">${resVal(esc(x.val+" "+(x.u||"")),pf)}</td><td>${resStat(pf)}</td><td>${sp(x.lim||"Within Limit")}</td></tr>`}).join("")}</tbody></table></div>`
   +`<div class="sm2" style="margin-top:8px">One electronic signature approves every method listed above. Methods with an open deviation cannot be selected.</div>`,
   [{t:"Approve "+rs.length+" & Sign",cf:{title:"Electronic Signature",msg:`Approve ${rs.length} method(s) of schedule ${esc(c.id+"/"+c.no)} and sign electronically.`},f:m=>{if(!__uiHandlers.onConfirm&&m.querySelector("#ep")&&!m.querySelector("#ep").value){toast("Password is required to sign");return false}
    rs.forEach(s=>{const o=s.oos;s.stage="Approved";s.appOn=fmt();s.appBy=ME;if(o){o.st="Closed";o.closed=fmt()}trl(s,"Approved – e-signed by "+ME_ID+(o?" (deviation "+o.dev+" closed)":"")+" · bulk approval",ME);delete ui.sel[s.ar]});
@@ -1188,7 +1674,7 @@ const coaSum=rows=>{const n=t=>rows.filter(r=>r.status==t).length,m=t=>rows.filt
 /* body: location header row (building / department), then room + sampling point / method rows with the sampling state */
 const coaBody=rows=>{const by={};rows.forEach(r=>{(by[r.lid]=by[r.lid]||[]).push(r)});
  return`<table class="cdb"><colgroup>${[11,19,10,8,8,18,12,14].map(w=>`<col style="width:${w}%">`).join("")}</colgroup><thead><tr><th rowspan="2">Area</th><th rowspan="2">Sampling Point / Method</th><th rowspan="2">Sampling State</th><th colspan="2">Limit</th><th rowspan="2">Limit Description</th><th rowspan="2">Result</th><th rowspan="2">Status</th></tr><tr><th>Alert</th><th>Action</th></tr></thead><tbody>${Object.keys(by).map(lid=>{const a=by[lid],h=a[0];
-  return`<tr class="cd-loc"><td colspan="8"><b>${esc(lid)}</b> &nbsp;·&nbsp; Building: <b>${esc(h.b)}</b> &nbsp;·&nbsp; Department: <b>${esc(h.dept)}</b></td></tr>`+a.map((r,i)=>`<tr>${i?"":`<td rowspan="${a.length}" class="cd-room"><b>${esc(h.room)}</b></td>`}<td class="cd-pm"><b>${esc(r.pt)}</b> – ${esc(r.m)}<span>${esc(r.ar)} · ${esc(r.g)}</span></td><td>${sstc(r.state)||"--"}</td>${r.q?`<td colspan="2" class="cd-q">Qualitative</td>`:`<td>${r.al}</td><td>${r.ac}</td>`}<td class="cd-d">${r.desc}</td><td><b>${r.res}</b></td><td>${sp(r.status)}${r.why?`<span class="cd-w">${esc(r.why)}</span>`:""}</td></tr>`).join("")}).join("")}</tbody></table>`};
+  return`<tr class="cd-loc"><td colspan="8"><b>${esc(lid)}</b> &nbsp;·&nbsp; Building: <b>${esc(h.b)}</b> &nbsp;·&nbsp; Department: <b>${esc(h.dept)}</b></td></tr>`+a.map((r,i)=>`<tr>${i?"":`<td rowspan="${a.length}" class="cd-room"><b>${esc(h.room)}</b></td>`}<td class="cd-pm"><b>${esc(r.pt)}</b> – ${esc(r.m)}<span>${esc(r.ar)} · ${esc(r.g)}</span></td><td>${sstc(r.state)||"--"}</td>${r.q?`<td colspan="2" class="cd-q">Qualitative</td>`:`<td>${r.al}</td><td>${r.ac}</td>`}<td class="cd-d">${r.desc}</td><td class="${r.status=="Not Performed"?"":"rvc "+resCls(r.status)}">${r.status=="Not Performed"?"<b>--</b>":resVal(r.res,r.status)}</td><td>${sp(r.status)}${r.why?`<span class="cd-w">${esc(r.why)}</span>`:""}</td></tr>`).join("")}).join("")}</tbody></table>`};
 const COALOGO='<svg viewBox="0 0 34 34" width="34" height="34" aria-hidden="true"><rect x="1" y="1" width="32" height="32" fill="#0b4560" stroke="#2aa5d8" stroke-width="2"/><rect x="1" y="17" width="16" height="16" fill="#f5a623"/><path d="M11 6v17h13" stroke="#fff" stroke-width="4" fill="none"/></svg>';
 const partBanner=r=>{const n=r.rows.filter(x=>x.status!="Not Performed").length;return`<div class="cd-part">PARTIAL COA – Part ${r.part}P <span>· certifies ${n} of ${r.tot} method(s) of this schedule cycle. The remaining methods are certified in the other part(s) of ${esc(r.base)}.</span></div>`};
 const coaDoc=r=>{const c=r.cfg,h=c.hdr,f=c.ftr,flds=[["COA No.",`<b>${esc(r.no)}</b>`]].concat(HF.filter(([k])=>h[k]).map(([k,l])=>[l,hv(k,r)])),
@@ -1196,16 +1682,40 @@ const coaDoc=r=>{const c=r.cfg,h=c.hdr,f=c.ftr,flds=[["COA No.",`<b>${esc(r.no)}
  return`<div class="cd"><div class="cd-top"><div class="cd-brand">${COALOGO}<div><b>Lab Iconics</b><span>Environmental Monitoring</span></div></div><div class="cd-ttl">${esc(c.title)}</div><div class="cd-doc">Doc. No.: <b>${esc(c.docNo)}</b><br>Version: <b>${esc(c.ver)}</b></div></div>
 ${r.partial?partBanner(r):""}<div class="cd-kv">${flds.map(([k,v])=>`<div><label>${k}</label><b>${v}</b></div>`).join("")}</div>${coaBody(r.rows)}
 <div class="cd-ft">${f.legend?`<div class="cd-lg"><b>Result status:</b> <span class="Pass">Pass</span> – within the registered limits · <span class="UnderAlertLimit">Under Alert Limit</span> – alert limit crossed, action limit not crossed · <span class="Fail">Fail</span> – action limit crossed (deviation raised). For qualitative tests only the pass limit description applies.</div>`:""}${f.prep||f.appr?`<div class="cd-sg">${f.prep?`<div><label>Prepared By</label><b>${esc(r.genBy)}<span>${esc(r.genOn)}</span></b></div>`:""}${f.appr?`<div><label>Reviewed / Approved By</label><b>${ap}</b></div>`:""}</div>`:""}${f.note&&c.note?`<div class="cd-nt">${esc(c.note)}</div>`:""}${f.stamp?`<div class="cd-st"><span>${esc(c.ftxt||"")}</span><span>${esc(r.no)} · Generated ${esc(r.genOn)}</span></div>`:""}<div class="cd-pr"></div></div></div>`};
-/* printing: every print is logged against the COA/Report (printed copy no., by whom, when) */
-const printNow=(r,o)=>{r.prints=(r.prints||0)+1;r.lastPrint=fmt()+" · "+ME;const pr=o.querySelector(".cd-pr");if(pr)pr.textContent="Printed copy "+r.prints+" · printed by "+ME+" on "+fmt();
- aud("COA","Printed "+r.no+" – copy "+r.prints);document.body.classList.add("pcoa");try{doPrint()}finally{document.body.classList.remove("pcoa")}render()};
+/* printing: every print is logged against the COA/Report (printed copy no., by whom, when, reprint reason) */
+const coaLogOf=r=>{
+ if(Array.isArray(r.printLog)&&r.printLog.length)return r.printLog;
+ if(r.prints>0){
+  const parts=(r.lastPrint||"").split(" · "),on=parts[0]||"--",by=parts[1]||"--",a=[];
+  for(let i=1;i<=r.prints;i++)a.push({copy:i,by:i==r.prints?by:"--",on:i==r.prints?on:"--",reason:i>1?"Not recorded (prior print)":""});
+  return a;
+ }
+ return [];
+};
+const coaPrintLogHtml=r=>{
+ const log=coaLogOf(r),n=r.prints||log.length;
+ const badge=n?`<span class="coa-plog-b on">Printed ${n} ${n==1?"time":"times"}</span>`:`<span class="coa-plog-b">Not printed yet</span>`;
+ const body=log.length
+  ? `<div class="tblw"><table class="coa-plog-t"><thead><tr><th>Copy #</th><th>Printed By</th><th>Date / Time</th><th>Print Type</th><th>Reason for Reprint</th></tr></thead><tbody>${log.map(e=>`<tr><td><b>Copy ${e.copy}</b></td><td>${esc(e.by||"--")}</td><td>${esc(e.on||"--")}</td><td><span class="coa-ptag ${e.copy>1?"rep":"ini"}">${e.copy>1?"Reprint":"Initial Print"}</span></td><td>${e.copy>1?esc(e.reason||"Not provided"):`<span class="sm2">—</span>`}</td></tr>`).join("")}</tbody></table></div>`
+  : `<div class="coa-plog-e">This COA/Report has not been printed yet. Every print will be recorded here with who printed it, date/time, and reason for reprinting.</div>`;
+ return `<div class="coa-plog"><div class="coa-plog-h"><b>Print Log</b>${badge}</div>${body}</div>`;
+};
+const printNow=(r,o,reason)=>{
+ const now=fmt(),rmk=String(reason!=null?reason:(CONF.remark||"")).trim();
+ r.prints=(r.prints||0)+1;r.lastPrint=now+" · "+ME;
+ r.printLog=coaLogOf(r).slice();
+ r.printLog.push({copy:r.prints,by:ME,on:now,reason:r.prints>1?rmk:""});
+ const pr=o.querySelector(".cd-pr");if(pr)pr.textContent="Printed copy "+r.prints+" · printed by "+ME+" on "+now;
+ const pl=o.querySelector(".coa-plog");if(pl)pl.outerHTML=coaPrintLogHtml(r);
+ aud("COA","Printed "+r.no+" – copy "+r.prints+(r.prints>1&&rmk?" (Reason: "+rmk+")":""));
+ document.body.classList.add("pcoa");try{doPrint()}finally{document.body.classList.remove("pcoa")}render()};
 const coaPick=(c,prev)=>{const rs=coasOf(c);modal((prev?"Print – ":"View – ")+esc(c.id+"/"+c.no)+" – COA/Report parts",`<div class="flow">This schedule cycle has <b>${rs.length}</b> generated COA/Reports. Select the one to ${prev?"print":"view"}.</div><div class="tblw"><table class="cdt"><thead><tr><th>COA No.</th><th>Type</th><th>Methods</th><th>Generated On / By</th><th>Print Status</th><th>Action</th></tr></thead><tbody>${rs.map((r,i)=>`<tr><td><b>${esc(r.no)}</b></td><td>${r.partial?"Partial – "+r.part+"P":"Full"}</td><td>${r.nm}</td><td>${esc(r.genOn)}<div class="sm2">${esc(r.genBy)}</div></td><td>${r.prints?"Printed ×"+r.prints:"Not Printed"}</td><td><button type="button" class="btn sm" data-pk="${i}">${prev?"Print Preview":"View"}</button></td></tr>`).join("")}</tbody></table></div>`,[]);widen();lastModal().querySelectorAll("[data-pk]").forEach(b=>b.onclick=()=>ACT.vcoa(rs[+b.dataset.pk],prev))};
 ACT.vcoa=(x,prev)=>{let r=x.cfg?x:null;if(!r){const a=coasOf(x);if(!a.length)return;if(a.length>1)return coaPick(x,prev);r=a[0]}
- modal((prev?"Print Preview – ":"")+esc(r.no)+" – "+esc(r.name),(prev?`<div class="flow">Check the layout, then click <b>Print</b>. Every print is recorded against this COA/Report.</div>`:"")+coaDoc(r),[{t:"Print",cf:{title:"Print COA/Report",get msg(){return`Print <b>${esc(r.no)}</b>?<span class="cfs">This will be recorded as printed copy ${(r.prints||0)+1}.</span>`}},f:o=>{printNow(r,o);return false}}]);widen()};
+ modal((prev?"Print Preview – ":"")+esc(r.no)+" – "+esc(r.name),(prev?`<div class="flow">Check the layout, then click <b>Print</b>. Every print is recorded against this COA/Report.</div>`:"")+coaDoc(r)+coaPrintLogHtml(r),[{t:"Print",cf:{get title(){return (r.prints||0)>=1?"Reprint COA/Report":"Print COA/Report"},req:true,get msg(){const n=(r.prints||0)+1;return`Print <b>${esc(r.no)}</b>?<span class="cfs">This will be recorded as printed copy ${n}${n>1?" (Reprint – enter reason for reprinting in the Remark field above).":"."}</span>`}},f:o=>{printNow(r,o,CONF.remark);return false}}]);widen()};
 ACT.pcoa=x=>ACT.vcoa(x,1);
 const coaRec=(c,rows,no,pl)=>{pl=pl||{};const pick=new Set(rows.map(r=>r.k)),smp=c.rows.filter(x=>pick.has(db.samples.indexOf(x))),am={},ms=smp.flatMap(x=>[x.sm&&x.sm.start,x.cAt]).filter(Boolean);
   smp.filter(coaApproved).forEach(x=>{if(x.appBy)am[x.appBy]=x.appOn||""});
-  return{no,base:pl.base||no,part:pl.partial?pl.part:0,partial:!!pl.partial,tot:pl.tot||rows.filter(r=>r.status!="Not Performed").length,sid:c.id,cno:c.no,due:c.due,name:c.name,freq:"Every "+c.freq,tol:parseInt(c.tol),start:c.start,end:c.end,nloc:new Set(rows.map(r=>r.lid)).size,npt:new Set(rows.map(r=>r.lid+"/"+r.pt)).size,nm:rows.length,ind,period:ms.length?fT(Math.min(...ms))+" → "+fT(Math.max(...ms)):"--",genOn:fmt(),genBy:ME,approvers:Object.keys(am).map(n=>({n,on:am[n]})),rows,cfg:JSON.parse(JSON.stringify(db.coaCfg)),smp}};
+  return{no,base:pl.base||no,part:pl.partial?pl.part:0,partial:!!pl.partial,tot:pl.tot||rows.filter(r=>r.status!="Not Performed").length,sid:c.id,cno:c.no,due:c.due,name:c.name,freq:"Every "+c.freq,tol:parseInt(c.tol),start:c.start,end:c.end,nloc:new Set(rows.map(r=>r.lid)).size,npt:new Set(rows.map(r=>r.lid+"/"+r.pt)).size,nm:rows.length,ind,period:ms.length?fT(Math.min(...ms))+" → "+fT(Math.max(...ms)):"--",genOn:fmt(),genBy:ME,approvers:Object.keys(am).map(n=>({n,on:am[n]})),rows,printLog:[],cfg:JSON.parse(JSON.stringify(db.coaCfg)),smp}};
 const issueCOA=(c,chosen)=>{const pl=coaPlan(c,chosen),no=pl.no;if(!coasOf(c).length)seq.coa++;const rec=coaRec(c,chosen,no,pl),smp=rec.smp;delete rec.smp;
  db.coas.push(rec);smp.filter(coaApproved).forEach(x=>{x.stage="COA Generated";x.coa=no;trl(x,"COA "+no+" generated for schedule cycle "+c.id+"/"+c.no,ME)});
  aud("COA","Generated "+(pl.partial?"partial COA ":"")+no+" for "+c.id+"/"+c.no+" ("+chosen.length+" methods)");return rec};
@@ -1213,7 +1723,7 @@ ACT.gcoa=c=>{if(coasOf(c).length&&!coaCanGen(c))return ACT.vcoa(c);
  if(!coaReady(c))return toast("No method is approved yet – the COA/Report can be generated once at least one method is approved");
  const all=coaLeft(c),lids=[...new Set(all.map(r=>r.lid))],ck=r=>`<input type="checkbox" class="cs-m" data-k="${r.k}" data-l="${esc(r.lid)}" checked>`;
  const sel=`<div class="flow">Select the monitoring locations and methods to certify. The preview updates as you select. Methods you leave unticked stay pending: the COA/Report is then issued as a <b>partial COA</b> (<b>1P</b>, <b>2P</b> …) and <b>Generate COA/Report</b> stays enabled until every approved method of this schedule cycle is covered by a generated COA (methods still in progress can be certified later in a further partial COA). Generated COA/Reports are available under <b>View COA</b>.</div>
-<div class="tblw" style="max-height:230px;overflow:auto;margin-bottom:10px"><table class="gt cs-t"><thead><tr><th style="width:34px"><input type="checkbox" id="cs_all" checked title="Select all"></th><th>Monitoring Location / Sampling Point</th><th>Method</th><th>Sampling State</th><th>Sample ID</th><th>Result</th><th>Status</th></tr></thead><tbody>${lids.map(l=>`<tr style="background:var(--sub)"><td><input type="checkbox" class="cs-l" data-l="${esc(l)}" checked></td><td colspan="6">${lk(l)} <span class="sm2">· ${all.filter(r=>r.lid==l).length} method(s)</span></td></tr>`+all.filter(r=>r.lid==l).map(r=>`<tr><td>${ck(r)}</td><td>${esc(r.pt)}</td><td>${esc(r.m)}</td><td>${sstc(r.state)||"--"}</td><td>${esc(r.ar)}</td><td>${r.res}</td><td>${sp(r.status)}</td></tr>`).join("")).join("")}</tbody></table></div>
+<div class="tblw" style="max-height:230px;overflow:auto;margin-bottom:10px"><table class="gt cs-t"><thead><tr><th style="width:34px"><input type="checkbox" id="cs_all" checked title="Select all"></th><th>Monitoring Location / Sampling Point</th><th>Method</th><th>Sampling State</th><th>Sample ID</th><th>Result</th><th>Status</th></tr></thead><tbody>${lids.map(l=>`<tr style="background:var(--sub)"><td><input type="checkbox" class="cs-l" data-l="${esc(l)}" checked></td><td colspan="6">${lk(l)} <span class="sm2">· ${all.filter(r=>r.lid==l).length} method(s)</span></td></tr>`+all.filter(r=>r.lid==l).map(r=>`<tr><td>${ck(r)}</td><td>${esc(r.pt)}</td><td>${esc(r.m)}</td><td>${sstc(r.state)||"--"}</td><td>${esc(r.ar)}</td><td class="${r.status=="Not Performed"?"":"rvc "+resCls(r.status)}">${r.status=="Not Performed"?"--":resVal(r.res,r.status)}</td><td>${sp(r.status)}</td></tr>`).join("")).join("")}</tbody></table></div>
 <div id="cs_msg" class="sm2" style="margin-bottom:8px"></div><div class="sec"><h2>Preview</h2></div><div class="flow" style="margin-bottom:8px">PREVIEW – not yet issued. The COA No. is assigned when you generate.</div><div id="cs_pv" style="max-height:52vh;overflow:auto"></div>`;
  let chosen=all;
  modal("Generate Environmental COA/Report – "+esc(c.id+"/"+c.no),kv([["Schedule",esc(c.id+"/"+c.no)+" – "+esc(c.name)],["Due Date",D(c.due)],["Methods available for this COA",all.length],["Monitoring Locations",lids.length]].concat(coasOf(c).length?[["COA/Reports already generated",coasOf(c).map(r=>esc(r.no)).join(", ")]]:[]))+sel,
@@ -1234,7 +1744,7 @@ const coaCfgUI=()=>{const c=db.coaCfg;
 <div class="sec"><h2>Header</h2></div>${fld("Report Title",`<input class="i" id="cg_t" maxlength="120" value="${esc(c.title)}">`)}${fld("Document No.",`<input class="i" id="cg_d" maxlength="40" value="${esc(c.docNo)}">`)}${fld("Version",`<input class="i" id="cg_v" maxlength="10" value="${esc(c.ver)}">`)}
 <div class="f"><label>Header Fields</label><div class="cg-g">${HF.map(([k,l])=>`<label class="cg-i"><input type="checkbox" data-h="${k}" ${c.hdr[k]?"checked":""}> ${l}</label>`).join("")}</div></div>
 <div class="sec"><h2>Footer</h2></div><div class="f"><label>Footer Sections</label><div class="cg-g">${FF.map(([k,l])=>`<label class="cg-i"><input type="checkbox" data-f="${k}" ${c.ftr[k]?"checked":""}> ${l}</label>`).join("")}</div></div>${fld("Disclaimer Note",ta("cg_n"))}${fld("Footer Text",`<input class="i" id="cg_x" maxlength="150" value="${esc(c.ftxt)}">`)}<div class="sm2">COA No. is always shown in the header.</div>`,
- [{t:"Save Configuration",f:o=>{const t=o.querySelector("#cg_t").value.trim();if(!t){toast("Report title is required");return false}
+ [{t:"Save Configuration",pre:o=>{clearFErrs(o);const tEl=o.querySelector("#cg_t");if(!tEl.value.trim()){setFErr(tEl,"Please enter Report Title (max 120 chars).");focusFirstErr(o);return false}return true},f:o=>{const tEl=o.querySelector("#cg_t"),t=tEl.value.trim();if(!t){setFErr(tEl,"Please enter Report Title (max 120 chars).");focusFirstErr(o);return false}
   c.title=t;c.docNo=o.querySelector("#cg_d").value.trim();c.ver=o.querySelector("#cg_v").value.trim();c.note=o.querySelector("#cg_n").value.trim();c.ftxt=o.querySelector("#cg_x").value.trim();
   o.querySelectorAll("[data-h]").forEach(x=>c.hdr[x.dataset.h]=x.checked?1:0);o.querySelectorAll("[data-f]").forEach(x=>c.ftr[x.dataset.f]=x.checked?1:0);
   aud("COA","COA header / footer configuration updated");toast("COA header / footer configuration saved")}}]);
@@ -1424,7 +1934,7 @@ const rdAct=(s,k)=>{const f=re=>{const a=(s.trail||[]).filter(r=>re.test(r.a));r
  if(k=="inc"&&ic2.skipped)return{st:stg("n","Skipped"),r:[rdF("Incubation","Skipped"),rdF("Reason",ic2.reason),rdF("Skipped By",ic2.by),rdF("Skipped On",ic2.at?fT(ic2.at):""),rdF("Remarks",ic2.rem)],wx:[]};if(k=="inc")return{st:dn(ic2.aend,ic2.start),r:[rdF("Incubated By",ic2.by),rdF("Storage Location",ic2.storage&&ic2.storage.loc),rdF("Storage Device / Incubator",ic2.n?ic2.n+(ic2.id?" ("+ic2.id+")":""):ic2.id),rdF("Rack / Shelf / Position",ic2.storage?[ic2.storage.rack,ic2.storage.shelf,ic2.storage.pos].filter(Boolean).join(" · "):ic2.shelf),rdF("Well Plates",ic2.storage&&ic2.storage.well),rdF("Set Temperature",ic2.temp!=null?(/°/.test(ic2.temp)?ic2.temp:ic2.temp+" °C"):""),rdF("Incubation Start",ic2.start?fT(ic2.start):""),rdF("Incubation End",ic2.aend?fT(ic2.aend):""),rdF("Planned Incubation Time",ic2.plan?dur(ic2.plan):""),rdF("Total (Actual) Incubation Time",tot(ic2)),rdF("Ended Early – Reason",ic2.early),rdF("Remarks",ic2.rem),...sb(/^Incubation completed/,ic2.aend?ic2.by:""),...RV(ic2.aend)],wx:[rdCk("inc",ic2),rdDs(s,"inc"),rdInv(s,"ins")]};
  if(k=="col")return{st:dn(cn.by),r:[rdF("Collected By",cn.by),rdF("Collected On",cn.at?fT(cn.at):""),rdF("Assigned To",icLbl(cn.to)),rdF("Remarks",cn.rem),...sb(/^Sample collected/,cn.by),...RV(cn.by)],wx:[rdCk("col",cn),rdDs(s,"col")]};
  const o=s.oos;
- if(k=="log"){const e=f(/^Result (entered|logged)/),og=o&&o.orig;return{st:dn(s.val!=null),r:[rdF("Result Entered By",s.rdBy||e.u),rdF("Result Entered On",s.logOn||e.t),rdF("Test Date",s.tdt?(/^\d{4}-/.test(s.tdt)?D(s.tdt):s.tdt):""),rdF("Result",s.val!=null?s.val+" "+(s.u||""):""),rdH("Result Status",s.val!=null?sp(s.pf||pfOf(s.lim)):"--"),rdF("Limit Status",s.lim),rdH("Limits",s.val!=null?limInfo(s).txt:"--"),rdF("Observation",s.obs),rdF("Re-log Requested – Reason",s.rej),rdF("Deviation Raised",o&&o.dev),...(og?[rdF("Original Result (before investigation)",og.val+" "+(og.u||"")+" – "+(og.pf||""))]:[]),...sb(/^Submitted to Review|^Result (entered|logged)/,s.rdBy),...RV(s.val!=null)],x:[]}}
+ if(k=="log"){const e=f(/^Result (entered|logged)/),og=o&&o.orig;return{st:dn(s.val!=null),r:[rdF("Result Entered By",s.rdBy||e.u),rdF("Result Entered On",s.logOn||e.t),rdF("Test Date",s.tdt?(/^\d{4}-/.test(s.tdt)?D(s.tdt):s.tdt):""),rdH("Result",s.val!=null?resVal(esc(s.val+" "+(s.u||"")),s.pf||pfOf(s.lim)):"--"),rdH("Result Status",s.val!=null?resStat(s.pf||pfOf(s.lim)):"--"),rdF("Limit Status",s.lim),rdH("Limits",s.val!=null?limInfo(s).txt:"--"),rdF("Observation",s.obs),rdF("Re-log Requested – Reason",s.rej),rdF("Deviation Raised",o&&o.dev),...(og?[rdF("Original Result (before investigation)",og.val+" "+(og.u||"")+" – "+(og.pf||""))]:[]),...sb(/^Submitted to Review|^Result (entered|logged)/,s.rdBy),...RV(s.val!=null)],x:[]}}
  const ap=s.stage=="Approved"||s.stage=="COA Generated",x=[];
  if(o)x.push(`<div class="rdx"><div class="rdxt">Deviation / Investigation – ${esc(o.dev)}</div><div class="rdg">${[rdF("Deviation Status",o.st),rdF("Raised On",o.at),rdF("Investigator",o.by),rdF("Investigation Submitted On",o.sub),rdF("Root Cause Category",o.rc),rdF("Investigation Findings",o.desc),rdF("CAPA",(o.capa||[]).join(", ")),rdF("Decision",o.dec),rdF("Decided By",o.decBy),rdF("Decided On",o.decOn),rdF("Decision Remarks",o.rem),rdF("Deviation Closed On",o.closed)].join("")}</div></div>`),o.ck&&o.ck.length&&x.push(rdTb("Investigation Checklist",["#","Checklist item","Response"],o.ck.map((c,i)=>[i+1,esc(c.i),esc(c.a||"--")])));
  return{st:ap?stg("d","Approved"):s.stage=="Validated"?stg("p","Pending approval"):s.stage=="Investigation"?stg("a","Under investigation"):stg("p","Not yet reviewed"),r:[rdF("Reviewed (Validated) By",s.valBy),rdF("Reviewed (Validated) On",s.valOn),rdF("Approved (E-signed) By",s.appBy),rdF("Approved On",s.appOn),rdF("Current Status",SENT.includes(s.stage)?stLabel(s):""),rdF("Sent for Investigation – Reason",s.invReason),rdF("Returned for Re-logging – Reason",s.rej)],x}};
@@ -1516,9 +2026,9 @@ PAGES.trd=()=>{
  const scl=id=>{const s=db.scheds.find(z=>z.id==id);return id+(s&&s.name?" – "+s.name:"")};
  $("#pg").innerHTML=`<div class="pt"><h1>Trend Report</h1><div class="pb"><button class="btn o" id="pp">${ic("print")}Print</button><button class="btn o" id="pd" ${T.go?"":"disabled"}>${ic("dl")}Download</button></div></div>
  <div class="trf"><div class="trf-b">
-  <div class="trf-i"><label><b>1</b>Monitoring Location <em class="rq">*</em></label>${sel("tl",T.loc,locs,"Select location")}</div>
-  <div class="trf-i ${T.tried&&T.loc&&!T.pt?"bad":""}"><label><b>2</b>Sampling Point <em class="rq">*</em></label>${sel("tp",T.pt,pts,"Select sampling point",trPtL,!T.loc)}</div>
-  <div class="trf-i ${T.tried&&T.pt&&!T.ms.length?"bad":""}"><label><b>3</b>Monitoring Methods <em class="rq">*</em></label><details class="trm ${T.pt?"":"dis"}" id="tmd" ${T.mo&&T.pt?"open":""}><summary>${T.ms.length?T.ms.length==1?esc(T.ms[0]):T.ms.length+" methods selected":"Select method(s)"}</summary><div class="trml">${ms.map(m=>`<label><input type="checkbox" value="${esc(m)}" ${T.ms.includes(m)?"checked":""}>${esc(m)}</label>`).join("")}<div class="trmb"><button type="button" class="btn sm g" id="tma">Select all</button><button type="button" class="btn sm g" id="tmc">Clear</button></div></div></details></div>
+  <div class="trf-i ${T.tried&&!T.loc?"bad":""}"><label><b>1</b>Monitoring Location <em class="rq">*</em></label>${sel("tl",T.loc,locs,"Select location")}${T.tried&&!T.loc?`<div class="ferr">Please select Monitoring Location.</div>`:""}</div>
+  <div class="trf-i ${T.tried&&T.loc&&!T.pt?"bad":""}"><label><b>2</b>Sampling Point <em class="rq">*</em></label>${sel("tp",T.pt,pts,"Select sampling point",trPtL,!T.loc)}${T.tried&&T.loc&&!T.pt?`<div class="ferr">Please select Sampling Point.</div>`:""}</div>
+  <div class="trf-i ${T.tried&&T.pt&&!T.ms.length?"bad":""}"><label><b>3</b>Monitoring Methods <em class="rq">*</em></label><details class="trm ${T.pt?"":"dis"}" id="tmd" ${T.mo&&T.pt?"open":""}><summary>${T.ms.length?T.ms.length==1?esc(T.ms[0]):T.ms.length+" methods selected":"Select method(s)"}</summary><div class="trml">${ms.map(m=>`<label><input type="checkbox" value="${esc(m)}" ${T.ms.includes(m)?"checked":""}>${esc(m)}</label>`).join("")}<div class="trmb"><button type="button" class="btn sm g" id="tma">Select all</button><button type="button" class="btn sm g" id="tmc">Clear</button></div></div></details>${T.tried&&T.pt&&!T.ms.length?`<div class="ferr">Please select at least one Monitoring Method.</div>`:""}</div>
   <div class="trf-i"><label>Last schedules / reports</label><div class="trn2"><select class="i" id="tnp">${TRN.map(n=>`<option value="${n}" ${!T.cust&&T.n==n?"selected":""}>Last ${n}</option>`).join("")}<option value="c" ${T.cust||!TRN.includes(T.n)?"selected":""}>Custom…</option></select>${T.cust||!TRN.includes(T.n)?`<input class="i" id="tn" type="number" min="1" max="200" step="1" value="${T.n}" title="Number of previous schedules">`:""}</div></div>
   <div class="trf-a"><button class="btn" id="tgo">Generate Report</button><button class="btn g" id="trs">Reset</button></div>
  </div>
@@ -1527,15 +2037,15 @@ PAGES.trd=()=>{
   <div class="trf-i"><label>Sampling State</label>${sel("tst",T.st,sts,"All states",null,!T.loc)}</div>
   <div class="trf-i"><label>Schedule</label>${sel("ts",T.sch,scs,"All schedules",scl,!T.loc)}</div>
   <div class="trf-i"><label>Date based on</label><select class="i" id="tdk"><option value="coa" ${T.dk=="coa"?"selected":""}>COA / Report generated date</option><option value="due" ${T.dk=="due"?"selected":""}>Schedule due date</option></select></div>
-  <div class="trf-i"><label>From date</label>${dpk("tdf","",T.df,"")}</div>
-  <div class="trf-i"><label>To date</label>${dpk("tdt","",T.dt,"")}</div>
+  <div class="trf-i ${T.df&&T.dt&&T.df>T.dt?"bad":""}"><label>From date</label>${dpk("tdf","",T.df,"")}${T.df&&T.dt&&T.df>T.dt?`<div class="ferr">From date cannot be after To date.</div>`:""}</div>
+  <div class="trf-i ${T.df&&T.dt&&T.df>T.dt?"bad":""}"><label>To date</label>${dpk("tdt","",T.dt,"")}</div>
   <div class="trf-i"><label>Result stage</label><select class="i" id="tg">${Object.entries(TRSTG).map(([k,v])=>`<option value="${k}" ${k==T.stg?"selected":""}>${v}</option>`).join("")}</select></div>
  </div>`:""}</div><div id="tro"></div>`;
  const rr=()=>{T.go=false;render()},on=(id,f)=>{const e=$(id);if(e)e.onchange=f};
  $("#tl").onchange=e=>{T.loc=e.target.value;T.pt=T.sch=T.st="";T.ms=[];T.mo=false;T.tried=false;rr()};
  $("#tp").onchange=e=>{T.pt=e.target.value;T.ms=[];T.sch="";T.mo=!!T.pt;T.tried=false;rr()};
  $("#tmd").ontoggle=e=>{T.mo=e.target.open};
- const mset=a=>{T.ms=a;T.sch="";T.mo=true;if(!a.length)T.go=false;render()};
+ const mset=a=>{T.ms=a;T.sch="";T.mo=true;if(!a.length)T.go=false;else T.tried=false;render()};
  document.querySelectorAll("#tmd input[type=checkbox]").forEach(c=>c.onchange=()=>mset([...document.querySelectorAll("#tmd input:checked")].map(i=>i.value)));
  $("#tma").onclick=()=>mset(ms.slice());$("#tmc").onclick=()=>mset([]);
  $("#tadv").onclick=()=>{T.adv=!T.adv;render()};
@@ -1545,7 +2055,7 @@ PAGES.trd=()=>{
  on("#tnp",e=>{if(e.target.value=="c"){T.cust=true}else{T.cust=false;T.n=+e.target.value}render()});
  on("#tn",e=>{const v=Math.floor(+e.target.value);T.n=v>=1?Math.min(v,200):10;render()});
  on("#tg",e=>{T.stg=e.target.value;render()});
- $("#tgo").onclick=()=>{const miss=[!T.loc&&"Monitoring Location",T.loc&&!T.pt&&"Sampling Point",T.pt&&!T.ms.length&&"Monitoring Methods"].filter(Boolean);if(!T.loc||!T.pt||!T.ms.length){T.tried=true;render();return toast("Mandatory: select "+(miss[0]||"Monitoring Methods"))}if(T.df&&T.dt&&T.df>T.dt){T.adv=true;render();return toast("From date cannot be after To date")}T.go=true;render()};
+ $("#tgo").onclick=()=>{if(!T.loc||!T.pt||!T.ms.length){T.tried=true;render();focusFirstErr($("#pg"));return}if(T.df&&T.dt&&T.df>T.dt){T.adv=true;render();focusFirstErr($("#pg"));return}T.go=true;render()};
  $("#trs").onclick=()=>{Object.assign(T,{loc:"",pt:"",ms:[],sch:"",st:"",dk:"coa",df:"",dt:"",n:10,stg:"all",go:false,mo:false,adv:false,tried:false,cust:false});render()};
  $("#pp").onclick=()=>doPrint();
  const out=$("#tro");
@@ -1560,7 +2070,7 @@ PAGES.trd=()=>{
  <div class="trk"><span style="--c:var(--ok)">Within limit</span><span style="--c:var(--pe)">Alert limit</span><span style="--c:var(--rd)">Action limit</span><span style="--c:#9aa5b1">No result</span></div>
  <div class="trg">${combos.map(([p,m])=>trChart(p,m,cs)).join("")}</div>
  <h3>Schedule-wise results (latest first)</h3>
- <div class="tblw"><table class="trt"><thead><tr><th>Schedule / Cycle</th><th>Due Date</th><th>Sampling Point</th><th>Method</th><th>Sample ID</th><th>Sampling State</th><th>Result</th><th>Limit Status</th><th>Current Stage</th><th>COA No. / Generated</th></tr></thead><tbody>${rows.map(({c,x})=>`<tr><td><b>${esc(c.lbl)}</b></td><td>${D(c.due)}</td><td>${esc(x.loc.split("/").pop())}</td><td>${esc(x.m)}</td><td>${x.ar?esc(x.ar):"--"}</td><td>${esc(stOf(x)||"--")}</td><td><b>${trVal(x)}</b></td><td>${sp(trPf(x))}</td><td>${sp(stLabel(x))}</td><td>${x.coa?esc(x.coa)+(trCoaDate(x)?`<div class="sm2">${D(trCoaDate(x))}</div>`:""):"--"}</td></tr>`).join("")}</tbody></table></div>`}`;
+ <div class="tblw"><table class="trt"><thead><tr><th>Schedule / Cycle</th><th>Due Date</th><th>Sampling Point</th><th>Method</th><th>Sample ID</th><th>Sampling State</th><th>Result</th><th>Limit Status</th><th>Current Stage</th><th>COA No. / Generated</th></tr></thead><tbody>${rows.map(({c,x})=>{const rv=trVal(x),rp=trPf(x);return`<tr><td><b>${esc(c.lbl)}</b></td><td>${D(c.due)}</td><td>${esc(x.loc.split("/").pop())}</td><td>${esc(x.m)}</td><td>${x.ar?esc(x.ar):"--"}</td><td>${esc(stOf(x)||"--")}</td><td class="${rv=="--"?"":"rvc "+resCls(rp)}">${rv=="--"?"--":resVal(rv,rp)}</td><td>${sp(rp)}</td><td>${sp(stLabel(x))}</td><td>${x.coa?esc(x.coa)+(trCoaDate(x)?`<div class="sm2">${D(trCoaDate(x))}</div>`:""):"--"}</td></tr>`}).join("")}</tbody></table></div>`}`;
  $("#pd").onclick=()=>{const t=out.querySelector(".trt");if(!t)return toast("Nothing to download");const q=v=>'"'+v.replace(/\s+/g," ").trim().replace(/"/g,'""')+'"',csv=[...t.rows].map(r=>[...r.cells].map(c=>q(c.textContent)).join(",")).join("\n"),a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="Trend_Report_"+T.loc.replace(/\W+/g,"_")+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)};
 };
 
@@ -1674,29 +2184,36 @@ ${rq(fld("Unscheduled ID",`<div style="flex:0 1 calc(50% - 6px);min-width:0"><di
  const blk=l=>`<div class="lb" data-l="${esc(l.id)}"><div class="lbh"><span>${lk(l.id)} &nbsp;·&nbsp; ${esc(l.b)} &nbsp;·&nbsp; ${esc(l.dept)} &nbsp;·&nbsp; ${esc(l.r)}</span><span class="lbb"><button class="btn sm rd lrm" type="button">Remove</button></span></div><table class="sgt"><thead><tr><th style="width:44px"></th><th>Sampling Point ID</th><th>Grade/ISO</th><th colspan="2">Monitoring Scope</th></tr></thead>${pointsOf(l).map(p=>{const q=(l.pts.find(t=>t.sp==p.sp)||{methods:[]}).methods;return`<tbody data-p="${esc(p.id)}"><tr class="sph"><td><input type="checkbox" class="pk" checked></td><td><b>${esc(p.sp)}</b></td><td>${esc(p.g)}</td><td colspan="2">${esc(p.scope)}</td></tr><tr class="spm"><td></td><td>Monitoring Method</td><td>Sampling State</td><td colspan="2">Limit Type</td></tr>${q.map(m=>`<tr class="spr" data-m="${esc(m.m)}"><td><input type="checkbox" class="mk" checked></td><td>${esc(m.m)}</td><td>${esc(m.ss||"--")}</td><td colspan="2">${esc(m.lt||"--")}</td></tr>`).join("")}</tbody>`}).join("")}</table></div>`;
  const sync=()=>$("#lg").querySelectorAll("tbody[data-p]").forEach(t=>{const on=t.querySelector(".pk").checked;t.querySelectorAll(".spr").forEach(r=>{const m=r.querySelector(".mk");m.disabled=!on;r.classList.toggle("dis",!on||!m.checked)})});
  $("#al").onclick=()=>{const L=db.locs.filter(l=>l.st=="Active"&&!added.some(a=>a.id==l.id));if(!L.length)return toast(db.locs.some(l=>l.st=="Active")?"All active monitoring locations are already added":"No active monitoring locations available");
-  modal("Add Monitoring Location",`<table><thead><tr><th style="width:36px"></th><th>Monitoring Location ID</th><th>Building/Block</th><th>Department</th><th>Room</th><th>No. of Sampling Points</th></tr></thead><tbody>${L.map(l=>`<tr><td><input type="checkbox" class="lk" data-id="${esc(l.id)}"></td><td>${lk(l.id)}</td><td>${esc(l.b)}</td><td>${esc(l.dept)}</td><td>${esc(l.r)}</td><td>${l.pts.length}</td></tr>`).join("")}</tbody></table>`,
-  [{t:"Add",f:o=>{const ids=[...o.querySelectorAll(".lk:checked")].map(c=>c.dataset.id);if(!ids.length){toast("Select at least one monitoring location");return false}
+  modal("Add Monitoring Location",`<div id="ml_blk"><table><thead><tr><th style="width:36px"></th><th>Monitoring Location ID</th><th>Building/Block</th><th>Department</th><th>Room</th><th>No. of Sampling Points</th></tr></thead><tbody>${L.map(l=>`<tr><td><input type="checkbox" class="lk" data-id="${esc(l.id)}"></td><td>${lk(l.id)}</td><td>${esc(l.b)}</td><td>${esc(l.dept)}</td><td>${esc(l.r)}</td><td>${l.pts.length}</td></tr>`).join("")}</tbody></table></div>`,
+  [{t:"Add",f:o=>{clearFErrs(o);const ids=[...o.querySelectorAll(".lk:checked")].map(c=>c.dataset.id);if(!ids.length){setBlkErr(o.querySelector("#ml_blk"),"Please select at least one Monitoring Location.");focusFirstErr(o);return false}
    if(!added.length)$("#lg").innerHTML="";ids.forEach(id=>{const l=db.locs.find(x=>x.id==id);added.push(l);$("#lg").insertAdjacentHTML("beforeend",blk(l))});sync()}}]);document.querySelector(".md").style.width="min(960px,96vw)"};
  $("#lg").onchange=e=>{if(e.target.classList.contains("pk")||e.target.classList.contains("mk"))sync()};
  $("#lg").onclick=e=>{if(!e.target.classList.contains("lrm"))return;const b=e.target.closest(".lb");added.splice(added.findIndex(a=>a.id==b.dataset.l),1);b.remove();if(!added.length)$("#lg").innerHTML='<div class="nr">No records available.</div>'};
  $("#cn").onclick=()=>go("uns");
  $("#uid").oninput=e=>{const v=e.target.value.trim(),h=$("#uidh");if(v&&unsUsed(UNP+v)){h.innerHTML=`<span style="color:var(--rd)"><b>${esc(UNP+v)}</b> is already used – enter a different ID.</span>`}else h.innerHTML=v?`Will be saved as <b>${esc(UNP+v)}</b>`:`Saved as ${UNP}&lt;your ID&gt;. Once used, the same ID cannot be given to another unscheduled monitoring.`};
- $("#sv").onclick=()=>{const raw=$("#uid").value.trim(),name=$("#un").value.trim(),why=$("#ur").value.trim(),due=dget($("#udd")),inch=$("#uin").value;
-  if(!raw)return toast("Enter the unscheduled ID");if(!/^[A-Za-z0-9._-]+$/.test(raw))return toast("Unscheduled ID can contain only letters, numbers, dot, hyphen and underscore");if(unsUsed(UNP+raw))return toast(UNP+raw+" is already used – enter a different ID");
-  if(!name)return toast("Enter monitoring name");if(!why)return toast("Enter the reason for unscheduled monitoring");if(!due)return toast("Select due date");if(due<TODAY)return toast("Due date cannot be in the past");
-  if(!added.length)return toast("Add at least one monitoring location");
-  const items=[];for(const t of $("#lg").querySelectorAll("tbody[data-p]")){if(!t.querySelector(".pk").checked)continue;const pid=t.dataset.p,ms=[...t.querySelectorAll(".spr")].filter(r=>r.querySelector(".mk").checked);if(!ms.length)return toast("Select at least one method for "+pid.split("/").pop());ms.forEach(r=>items.push({loc:pid,m:r.dataset.m}))}
-  if(!items.length)return toast("Select at least one sampling point and method");
-  const nd=noDS([...new Set(items.map(x=>x.loc))]);if(nd.length)return toast("Cannot initiate: no datasheet configured for "+nd.map(x=>x.split("/").pop()).join(", "));
-  askConfirm({title:"Confirm Unscheduled Monitoring",msg:`Initiate unscheduled monitoring <b>${esc(name)}</b> with <b>${items.length}</b> method(s) across <b>${new Set(items.map(x=>x.loc)).size}</b> sampling point(s), due <b>${D(due)}</b>?<span class="cfs">It will appear in Schedule In Process › ${UNT}.</span>`,ok:()=>{
+ $("#sv").onclick=()=>{clearFErrs($("#pg"));const uEl=$("#uid"),nEl=$("#un"),rEl=$("#ur"),dEl=$("#udd"),iEl=$("#uin"),raw=uEl.value.trim(),name=nEl.value.trim(),why=rEl.value.trim(),due=dget(dEl),inch=iEl.value;let ok=true;
+  if(!raw){setFErr(uEl,"Please enter Unscheduled ID (max 30 chars, letters, numbers, dot, hyphen, underscore).");ok=false}
+  else if(!/^[A-Za-z0-9._-]+$/.test(raw)){setFErr(uEl,"Unscheduled ID can contain only letters, numbers, dot, hyphen and underscore.");ok=false}
+  else if(unsUsed(UNP+raw)){setFErr(uEl,UNP+raw+" is already used – enter a different ID.");ok=false}
+  if(!name){setFErr(nEl,"Please enter Monitoring Name (max 100 chars).");ok=false}
+  if(!why){setFErr(rEl,"Please enter Reason for unscheduled monitoring (max 250 chars).");ok=false}
+  if(!due){setFErr(dEl,"Please select Due Date.");ok=false}
+  else if(due<TODAY){setFErr(dEl,"Due date cannot be in the past.");ok=false}
+  if(!inch){setFErr(iEl,"Please select Monitoring In-charge.");ok=false}
+  if(!added.length){setBlkErr($("#lg"),"Please add at least one Monitoring Location.");ok=false}
+  const items=[];for(const t of $("#lg").querySelectorAll("tbody[data-p]")){if(!t.querySelector(".pk").checked)continue;const pid=t.dataset.p,ms=[...t.querySelectorAll(".spr")].filter(r=>r.querySelector(".mk").checked);if(!ms.length){setBlkErr(t,"Please select at least one method for "+pid.split("/").pop()+".");ok=false;continue}ms.forEach(r=>items.push({loc:pid,m:r.dataset.m}))}
+  if(added.length&&!items.length&&ok){setBlkErr($("#lg"),"Please select at least one sampling point and method.");ok=false}
+  if(!ok){focusFirstErr($("#pg"));return}
+  const nd=noDS([...new Set(items.map(x=>x.loc))]);if(nd.length){setBlkErr($("#lg"),"Cannot initiate: no datasheet configured for "+nd.map(x=>x.split("/").pop()).join(", ")+".");focusFirstErr($("#pg"));return}
+  askConfirm({title:"Electronic Signature",msg:`Initiate unscheduled monitoring <b>${esc(name)}</b> with <b>${items.length}</b> method(s) across <b>${new Set(items.map(x=>x.loc)).size}</b> sampling point(s), due <b>${D(due)}</b>?<span class="cfs">It will appear in Schedule In Process › ${UNT}.</span>`,ok:()=>{
    if(unsUsed(UNP+raw)){toast(UNP+raw+" is already used – enter a different ID");return}
    const id=UNP+raw,pts=Object.fromEntries(added.flatMap(pointsOf).map(p=>[p.id,p])),
     sc={id,name,purpose:why,uns:true,fn:0,fu:"Days",freq:"One-time",tol:0,locs:[...new Set(items.map(x=>x.loc))],items:items.map(x=>({loc:x.loc,m:x.m,due,end:"",nxt:""})),next:due,st:"Active",reason:"",c:fmt()};
    db.scheds.push(sc);items.forEach(x=>mkSample(sc,{id:x.loc,g:pts[x.loc].g,m:x.m},due,""));
    [...new Set(items.map(x=>PI(x.loc).loc))].forEach(l=>db.incharge[id+"|"+due+"|"+l]=inch);
-   aud("Schedule","Unscheduled monitoring "+id+" initiated – "+name+" ("+why+")");toast("Unscheduled monitoring "+id+" created – "+items.length+" sampling task(s) in Schedule In Process");
+   aud("Schedule","Unscheduled monitoring "+id+" initiated – "+name+" ("+why+")");toast("Unscheduled Monitoring <b>"+esc(id)+"</b> has been created.");
    go("sip");ui.tab=SIPT.length+1;render()}})}}
-ACT.disable=o=>{const sc=db.scheds.find(s=>s.id==o.id);if(!sc||sc.st=="Disabled"||sc.st=="Terminated")return;const removable=db.samples.filter(x=>x.sch==sc.id&&x.stage!="COA Generated"&&!x.coa).length;modal("Disable Schedule – "+esc(sc.id),kv([["Schedule",esc(sc.id)+" – "+esc(sc.name||"")],["Frequency",sc.uns?"One-time (unscheduled)":"Every "+sc.freq],["Scheduled / In-progress tasks to remove",removable]])+'<div class="flow">Disabling this schedule stops future cycles and removes all generated Schedule IDs that are currently scheduled, in sampling, or in any in-between stage before COA generation.</div>'+fld("Reason",ta("dsr","Enter reason for disabling")),[{t:"Disable Schedule",c:"rd",f:m=>{const v=m.querySelector("#dsr").value.trim();if(!v){toast("Reason is required");return false}sc.st="Disabled";sc.reason=v;sc.next="";const removed=purgeScheduleSamples(sc.id);aud("Schedule","Disabled "+sc.id+" – "+v+" ("+removed+" task(s) removed)");toast("Schedule "+sc.id+" disabled – "+removed+" scheduled / in-progress task(s) removed");render()}}])};
+ACT.disable=o=>{const sc=db.scheds.find(s=>s.id==o.id);if(!sc||sc.st=="Disabled"||sc.st=="Terminated")return;const removable=db.samples.filter(x=>x.sch==sc.id&&x.stage!="COA Generated"&&!x.coa).length;modal("Disable Schedule – "+esc(sc.id),kv([["Schedule",esc(sc.id)+" – "+esc(sc.name||"")],["Frequency",sc.uns?"One-time (unscheduled)":"Every "+sc.freq],["Scheduled / In-progress tasks to remove",removable]])+'<div class="flow">Disabling this schedule stops future cycles and removes all generated Schedule IDs that are currently scheduled, in sampling, or in any in-between stage before COA generation.</div>'+fld("Reason",ta("dsr","Enter reason for disabling")),[{t:"Disable Schedule",c:"rd",pre:m=>{clearFErrs(m);const el=m.querySelector("#dsr");if(!el.value.trim()){setFErr(el,"Please enter Reason for Disabling.");focusFirstErr(m);return false}return true},f:m=>{const el=m.querySelector("#dsr"),v=el.value.trim();if(!v){setFErr(el,"Please enter Reason for Disabling.");focusFirstErr(m);return false}sc.st="Disabled";sc.reason=v;sc.next="";const removed=purgeScheduleSamples(sc.id);aud("Schedule","Disabled "+sc.id+" – "+v+" ("+removed+" task(s) removed)");toast("Schedule <b>"+esc(sc.id)+"</b> has been disabled.");render()}}])};
 function __crumbs(){const t=TITLE[route]||["Grade/ISO"];return ["Environmental Monitoring",...t,...(isNew?["New"]:[]),...(route=="sched"&&SV.id?[SV.id,...(SV.edit?["Edit"]:[])]:[]),...(route=="loc"&&LV.id?[LV.id,...(LV.edit?["Edit"]:[])]:[]),...(route=="rdr"&&RD?[RD.id+"/"+RD.no]:[])];}
 function render(){const pg=$("#pg");if(!pg){__emit();return;}nav();const __bc=$("#bc");if(__bc&&!__reactShell)__bc.innerHTML=__crumbs().map(x=>`<span>${x}</span>`).join("");try{const fn=PAGES[route]||PAGES.dash;fn()}catch(e){pg.innerHTML=`<div class="note r" style="padding:12px;border-left:4px solid var(--rd)"><b>Error:</b> ${e.message}<br><small>${(e.stack||"").split("\n").slice(0,3).join("<br>")}</small></div>`}__emit();}
 {const __in=$("#ind");if(__in&&!__reactShell){__in.innerHTML=Object.keys(IND).map(k=>`<option>${k}</option>`).join("");__in.onchange=e=>{ind=e.target.value;toast("Industry profile: "+ind);render()};}}

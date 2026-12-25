@@ -1,8 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { auth } from '../services/firebase';
-import { getRoleLabel } from '../services/rbac';
 import type { UserProfileDoc } from '../types/rbac';
+
+const DEFAULT_REMARKS = [
+  'Reviewed and verified as per SOP',
+  'Approved for release',
+  'Initial record creation',
+  'Data updated as per procedure',
+  'Verified for accuracy and completeness',
+  'Rejected for re-entry / correction',
+  'Authorized reprint requested',
+  'Authorized environmental monitoring action',
+];
 
 interface ESignatureModalProps {
   actor: UserProfileDoc;
@@ -32,12 +42,14 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
     user?.providerData.some((p) => p.providerId === 'password')
   );
 
-  const [meaning, setMeaning] = useState(defaultMeaning);
+  const [selectedRemark, setSelectedRemark] = useState('');
   const [comments, setComments] = useState('');
   const [password, setPassword] = useState('');
   const [attestation, setAttestation] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [remarkError, setRemarkError] = useState<string | null>(null);
+  const [secretError, setSecretError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -49,51 +61,66 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onCancel, submitting]);
 
+  const handleAddDefaultRemark = () => {
+    if (!selectedRemark) return;
+    setComments((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return selectedRemark;
+      if (trimmed.includes(selectedRemark)) return prev;
+      return `${trimmed}\n${selectedRemark}`;
+    });
+    setSelectedRemark('');
+    setRemarkError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setRemarkError(null);
+    setSecretError(null);
 
     if (!user) {
       setError('No active authenticated session. Please sign in again.');
       return;
     }
-    if (!meaning.trim()) {
-      setError('Signature meaning is required.');
-      return;
-    }
+
+    let invalid = false;
     if (requireReason && !comments.trim()) {
-      setError(`${reasonLabel} is required.`);
-      return;
+      setRemarkError('Please enter Remark for Change.');
+      invalid = true;
     }
+
+    if (hasPasswordProvider) {
+      if (!password) {
+        setSecretError('Please enter your Password to sign.');
+        invalid = true;
+      }
+    } else {
+      const expected = (actor.email || '').trim().toLowerCase();
+      const typed = attestation.trim().toLowerCase();
+      if (typed !== 'sign' && typed !== expected) {
+        setSecretError('Please type SIGN or your email address to confirm.');
+        invalid = true;
+      }
+    }
+
+    if (invalid) return;
 
     setSubmitting(true);
     try {
       if (hasPasswordProvider) {
-        if (!password) {
-          setError('Enter your account password to re-authenticate this signature.');
-          setSubmitting(false);
-          return;
-        }
         const credential = EmailAuthProvider.credential(user.email || actor.email, password);
         await reauthenticateWithCredential(user, credential);
-      } else {
-        const expected = (actor.email || '').trim().toLowerCase();
-        const typed = attestation.trim().toLowerCase();
-        if (typed !== 'sign' && typed !== expected) {
-          setError('Type SIGN or your email address to confirm this electronic signature.');
-          setSubmitting(false);
-          return;
-        }
       }
 
       await onConfirm({
-        meaning: meaning.trim(),
+        meaning: (defaultMeaning || 'Authorized Environmental Monitoring action').trim(),
         comments: comments.trim(),
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to apply electronic signature.';
       if (msg.includes('wrong-password') || msg.includes('invalid-credential')) {
-        setError('Re-authentication failed. Please verify your password.');
+        setSecretError('Incorrect password. Please enter your valid password.');
       } else {
         setError(msg);
       }
@@ -113,7 +140,7 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
       }}
     >
       <div className="li-modal li-modal-esign" onClick={(e) => e.stopPropagation()}>
-        <div className="li-modal-hd">
+        <div className="li-modal-hd li-esign-hd">
           <h3 id="li-esign-title">{title}</h3>
           <button
             type="button"
@@ -126,95 +153,137 @@ export const ESignatureModal: React.FC<ESignatureModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)}>
-          <div className="li-modal-bd">
+        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+          <div className="li-modal-bd li-esign-bd">
             {error && <div className="li-modal-err">{error}</div>}
 
+            <div className="li-esign-sec-hd">{reasonLabel}</div>
+
+            <div className="li-esign-def-row">
+              <div className="li-esign-sel-wrap">
+                <select
+                  aria-label="Default Remark"
+                  className="li-esign-sel"
+                  value={selectedRemark}
+                  onChange={(e) => setSelectedRemark(e.target.value)}
+                >
+                  <option value="">Default Remark</option>
+                  {DEFAULT_REMARKS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                <span className="li-esign-sel-chev" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="li-esign-add-btn"
+                onClick={handleAddDefaultRemark}
+                disabled={submitting}
+              >
+                Add
+              </button>
+            </div>
+
             <div className="li-esign-field">
-              <label className="li-esign-lbl" htmlFor="li-esign-remark">
-                {reasonLabel}
-              </label>
               <textarea
                 id="li-esign-remark"
-                className="li-esign-input"
-                rows={3}
+                aria-label="Add Remark"
+                className={`li-esign-textarea${remarkError ? ' li-esign-in-err' : ''}`}
+                rows={2}
                 value={comments}
-                onChange={(e) => setComments(e.target.value)}
-                placeholder="Enter remark for change"
+                onChange={(e) => {
+                  setComments(e.target.value);
+                  if (remarkError) setRemarkError(null);
+                }}
+                placeholder="Add Remark"
                 required={requireReason}
-                autoFocus
+              />
+              {remarkError && <div className="li-esign-ferr">{remarkError}</div>}
+            </div>
+
+            <div className="li-esign-notice">
+              An electronic signature is required to complete this operation. Please Sign Off.
+            </div>
+
+            <div className="li-esign-icon-input li-esign-readonly">
+              <span className="li-esign-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                  <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.42 0-8 2.24-8 5v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1c0-2.76-3.58-5-8-5Z" />
+                </svg>
+              </span>
+              <input
+                type="text"
+                className="li-esign-bare-input"
+                value={actor.displayName}
+                readOnly
+                tabIndex={-1}
+                aria-label="Signer"
               />
             </div>
 
-            <div className="li-esign-row">
-              <div className="li-esign-field">
-                <label className="li-esign-lbl" htmlFor="li-esign-meaning">
-                  Signature Meaning
-                </label>
-                <select
-                  id="li-esign-meaning"
-                  className="li-esign-input"
-                  value={meaning}
-                  onChange={(e) => setMeaning(e.target.value)}
-                  required
-                >
-                  <option value={defaultMeaning}>{defaultMeaning}</option>
-                  <option value="Reviewed for technical accuracy and completeness">
-                    Reviewed for technical accuracy and completeness
-                  </option>
-                  <option value="Approved and locked as controlled record">
-                    Approved and locked as controlled record
-                  </option>
-                  <option value="Rejected with documented justification">
-                    Rejected with documented justification
-                  </option>
-                  <option value="Controlled revision initiated">
-                    Controlled revision initiated
-                  </option>
-                </select>
-              </div>
-
-              {hasPasswordProvider ? (
-                <div className="li-esign-field">
-                  <label className="li-esign-lbl" htmlFor="li-esign-pwd">
-                    Password
-                  </label>
+            {hasPasswordProvider ? (
+              <div className="li-esign-icon-wrap">
+                <div className={`li-esign-icon-input${secretError ? ' li-esign-in-err' : ''}`}>
+                  <span className="li-esign-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                      <path d="M7 14a3 3 0 1 1 2.83-4H22v3h-2v2h-3v-2h-2v2h-2v-2h-3.17A3 3 0 0 1 7 14Zm0-4a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
+                    </svg>
+                  </span>
                   <input
                     id="li-esign-pwd"
                     type="password"
-                    className="li-esign-input"
+                    className="li-esign-bare-input"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Re-enter password"
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (secretError) setSecretError(null);
+                    }}
+                    placeholder="Password"
                     autoComplete="current-password"
                     required
+                    autoFocus
                   />
                 </div>
-              ) : (
-                <div className="li-esign-field">
-                  <label className="li-esign-lbl" htmlFor="li-esign-attest">
-                    Type SIGN to Confirm
-                  </label>
+                {secretError && <div className="li-esign-ferr">{secretError}</div>}
+              </div>
+            ) : (
+              <div className="li-esign-icon-wrap">
+                <div className={`li-esign-icon-input${secretError ? ' li-esign-in-err' : ''}`}>
+                  <span className="li-esign-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                      <path d="M7 14a3 3 0 1 1 2.83-4H22v3h-2v2h-3v-2h-2v2h-2v-2h-3.17A3 3 0 0 1 7 14Zm0-4a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
+                    </svg>
+                  </span>
                   <input
                     id="li-esign-attest"
                     type="text"
-                    className="li-esign-input"
+                    className="li-esign-bare-input"
                     value={attestation}
-                    onChange={(e) => setAttestation(e.target.value)}
-                    placeholder="SIGN"
+                    onChange={(e) => {
+                      setAttestation(e.target.value);
+                      if (secretError) setSecretError(null);
+                    }}
+                    placeholder="Type SIGN or your email to confirm"
                     required
+                    autoFocus
                   />
                 </div>
-              )}
-            </div>
+                {secretError && <div className="li-esign-ferr">{secretError}</div>}
+              </div>
+            )}
 
-            <div className="li-esign-meta">
-              <span><b>Record:</b> {entitySummary}</span>
-              <span><b>Signer:</b> {actor.displayName} ({getRoleLabel(actor.role)})</span>
-            </div>
+            {entitySummary && (
+              <div className="li-esign-sub">{entitySummary}</div>
+            )}
           </div>
 
-          <div className="li-modal-ft">
+          <div className="li-modal-ft li-esign-ft">
             <button
               type="button"
               className="li-btn-cancel"
